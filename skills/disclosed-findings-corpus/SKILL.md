@@ -1,6 +1,6 @@
 ---
 name: disclosed-findings-corpus
-description: Ground hypothesis generation against a searchable corpus of past disclosed vulnerability findings (Web3 Audit Corpus: C4/Sherlock/Cantina/Spearbit/firm reports, DeFiHackLabs real exploit PoCs, Rekt post-mortems), for protocols where blind-only discovery risks missing known bug patterns. Trigger alongside the other Category B pipelines in Step 5, or when the target uses a common DeFi primitive (vault, AMM, lending, bridge) that past disclosed bugs cover well.
+description: Ground hypothesis generation against a searchable corpus of past disclosed vulnerability findings (Web3 Audit Corpus: C4/Sherlock/Cantina/Spearbit/firm reports, DeFiHackLabs real exploit PoCs, Rekt post-mortems), for protocols where blind-only discovery risks missing known bug patterns. Run FIRST among the Category B pipelines in Step 5, or when the target uses a common DeFi primitive (vault, AMM, lending, bridge) that past disclosed bugs cover well.
 ---
 
 # disclosed-findings-corpus
@@ -12,7 +12,7 @@ a growing corpus of ~42,000 real disclosed findings (Web3 Audit Corpus:
 Code4rena, Sherlock, Cantina, Spearbit, Trail of Bits, OpenZeppelin, Cyfrin,
 Pashov and more) plus real exploit PoCs (DeFiHackLabs) and post-mortems (Rekt).
 
-## Why this runs ALONGSIDE the blind pipelines, not instead of them
+## Why this runs FIRST, alongside the blind pipelines
 
 openaudit's own discovery-stays-blind rule (Step 7) exists because priming an
 agent with "here's what this bug class looks like" risks severity anchoring
@@ -25,9 +25,10 @@ pipeline's hint-matching safe to combine with it: **a retrieved pattern is
 never itself a finding.** You may only report ANSWERED if you can cite the
 exact line(s) in THIS target's own code that cause the problem - restating
 the retrieved pattern's description, with no line of the target's own code to
-point to, is REFUTED or UNANSWERED, never ANSWERED. Run this pipeline in
-parallel with the blind ones; let Step 5.5's referee weigh all of them
-together, same as any other pipeline's candidates.
+point to, is REFUTED or UNANSWERED, never ANSWERED. Run this pipeline FIRST
+among the Category B agents, then the other blind pipelines; later agents must
+not read this pipeline's report/candidates/ledger during Step 5. Let Step 5.5's
+referee weigh all of them together, same as any other pipeline's candidates.
 
 ## Setup (once per machine, not per run)
 
@@ -100,7 +101,8 @@ python scripts/retrieval/query.py "share inflation" --exclude-protocol Vultisig 
 
 `--firms` on ingest is too coarse for a replay (it drops the whole firm);
 prefer target/project + contest-slug exclusion. The corpus is for Step 5's
-parallel Category B pass and Step 7 dedup, not for the blind discovery run.
+first Category B pass and Step 7 dedup; it is not a substitute for the other
+blind discovery pipelines.
 
 **Refresh:** `web3_audit.py` reads the release file and writes a filtered
 JSONL; `ingest_findings.py` appends by `source_id` (the Web3 adapter maps
@@ -109,8 +111,9 @@ JSONL; `ingest_findings.py` appends by `source_id` (the Web3 adapter maps
 
 ## Running this pipeline on a target
 
-For each in-scope file/function (same scope as every other Category B
-pipeline, from SCOPE.md / in-scope-files.txt):
+For **every** in-scope function (same scope as every other Category B
+pipeline, from SCOPE.md / in-scope-files.txt) - not only the suspicious ones.
+Retrieval coverage is part of audit coverage.
 
 1. **Query for hints**, scoped by the target's protocol type:
    ```bash
@@ -121,24 +124,78 @@ pipeline, from SCOPE.md / in-scope-files.txt):
    does (its behaviour), not as a bug name - you are asking "what does code
    shaped like this break as elsewhere?", not "confirm my hypothesis".
 
-2. **Decide if a hint applies**, with the hard citation rule from above. For
-   each retrieved hint, ask: does this target's code have a LINE that causes
-   the same failure, not just a resemblance in shape? If yes, this becomes a
-   finding candidate with a cited line; if no, note it as considered-and-
-   refuted (with the reason) in your dropped-candidates log, same as any
-   other pipeline.
+   **At minimum, one query per function.** Use the function's own behaviour
+   plus the applicable lifecycle edges:
+   - state transition: initialize / launch / migrate / lock / vest / finalize
+   - external calls, price or liquidity reads, oracle use
+   - accounting: shares, fees, remainder, rounding, checkpoint updates
+   - access: who can call, whitelist/role/membership checks, default/zero index
+     or empty-membership behavior
+   - token semantics: transfer, approve, burn, ERC721 ownership/cap
+   - shared-state: one aggregate position/pool serving multiple users
+   - launch/initial liquidity: who sets the first price, one-sided liquidity,
+     exact-price/tick checks, and whether the first actor can block later users
 
-3. **Write findings** to `out/{protocol_slug}/reports/disclosed-findings-corpus.md`,
+   A query that returns no useful hit still gets a `no-hint` ledger row; it
+   is evidence of coverage, not a reason to skip the function.
+
+2. **Write the hint-triage ledger as you go** (mandatory):
+   `out/{slug}/reports/disclosed-findings-corpus.hints.csv`.
+   Every top-k hit gets an outcome, and every in-scope function gets at least
+   one row. Nothing is dropped silently.
+   Start from `templates/hint-ledger.sample.csv`. Header:
+   ```csv
+   unit_key,function,file,line,query,hint_rank,hint_title,hint_source,hint_url,outcome,citation,candidate_id,reason
+   ```
+   Outcomes:
+   - `applied` - a candidate; requires `candidate_id` and a real `file:line`
+   - `refuted` - the target has a blocking line; requires that `file:line` and reason
+   - `unrelated` - same shape, different failure; requires a reason, and is **not
+     allowed for rank-1 or high-risk hints** (liquidity, fee, oracle, whitelist,
+     initialize/launch, overflow, reentrancy, share, withdraw, lock, approval,
+     bypass, DoS). Those must be `refuted` with a blocking line, `applied`, or a LEAD.
+   - `no-hint` - query ran, corpus had no useful hit
+   - `pending` - allowed while working; **never** at referee time
+   Do not delete or rewrite old rows; append. Stable `unit_key` = the
+   `functions.csv` key (`Contract.function`) is best.
+
+3. **Decide if a hint applies**, with the hard citation rule from above. For
+   each retrieved hint, ask: does this target's code have a LINE that causes
+   the same failure, not just a resemblance in shape? If yes, it becomes a
+   finding candidate with a cited line. If no, mark it `refuted`/`unrelated`
+   with the blocking line/reason. A related pattern you cannot yet disprove
+   is a LEAD, not a silent drop.
+
+4. **Write findings** to `out/{protocol_slug}/reports/disclosed-findings-corpus.md`,
    following the same canonical schema every other Category B pipeline uses
    (id, source_pipeline, severity_claim, vulnerability_type, file, line,
    summary, malicious_actor, trigger_flow, malicious_input_example,
    exploitable) - `source_pipeline: disclosed-findings-corpus`, plus note
    which retrieved finding (title + original source) grounded each one, for
-   the referee's dup-risk reasoning later.
+   the referee's dup-risk reasoning later. Include the ledger summary
+   (`rows`, `covered`, `applied`, `refuted`, `unrelated`, `no-hint`,
+   `pending=0`) and any high-risk function with only `no-hint`.
 
-4. **Answer kritt.md rows** exactly like every other Category B pipeline does
+5. **Answer kritt.md rows** exactly like every other Category B pipeline does
    in Step 5 - this pipeline's angle is an ADDITIONAL vote on Tier S rows, not
    a replacement for whichever pipeline already answered a row.
+
+## Validate the ledger before handing off
+
+```bash
+python scripts/validate_hint_ledger.py \
+  --ledger out/{slug}/reports/disclosed-findings-corpus.hints.csv \
+  --functions out/{slug}/kb/functions.csv \
+  --candidates out/{slug}/candidates.csv \
+  --target-root /path/to/target
+```
+
+It fails on: missing in-scope function coverage, `pending`, a blank query,
+`applied` without a candidate/citation, `refuted` without a blocking citation
+or reason, a top-ranked/high-risk hint marked `unrelated`, a citation line that
+does not exist, and (when candidates.csv is supplied) an `applied` id that is
+not in the candidate set. A green ledger is required before the Step 5.5
+referee can call this pipeline complete.
 
 ## Dedup search is a SEPARATE job from hint search - don't conflate them
 

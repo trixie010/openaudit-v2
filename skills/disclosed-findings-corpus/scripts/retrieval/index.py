@@ -239,18 +239,26 @@ class FindingsIndex:
             if clauses:
                 sql += " AND rowid NOT IN (SELECT id FROM findings WHERE " + " OR ".join(clauses) + ")"
         sql += f" ORDER BY bm25({table}) LIMIT ?"
-        params.append(max(top_k, 1) * 4)
-        try:
-            ids = [r[0] for r in self._conn.execute(sql, params).fetchall()][:top_k]
-        except sqlite3.OperationalError:
-            return []
-        if self.backend == "fts5-disk":
-            hits = self._load(ids)
-        else:
-            hits = [self.findings[i] for i in ids]
-            if self._exclude_protocol or self._exclude_url:
-                hits = [f for f in hits if not self._is_excluded(f)]
-        return self._dedupe_hits(hits)[:top_k]
+        fetch_k = max(top_k, 1) * 4
+        while True:
+            try:
+                ids = [r[0] for r in self._conn.execute(sql, params + [fetch_k]).fetchall()]
+            except sqlite3.OperationalError:
+                return []
+            if self.backend == "fts5-disk":
+                hits = self._load(ids)
+            else:
+                hits = [self.findings[i] for i in ids]
+                if self._exclude_protocol or self._exclude_url:
+                    hits = [f for f in hits if not self._is_excluded(f)]
+            hits = self._dedupe_hits(hits)
+            # Filters and title dedupe can consume the window. Widen until we
+            # either fill top_k or exhaust the FTS result set.
+            if len(hits) >= top_k or len(ids) < fetch_k:
+                return hits[:top_k]
+            fetch_k *= 4
+            if fetch_k > 200_000:
+                return hits[:top_k]
 
     def hint_search(self, query: str, protocol_type: str | None = None, top_k: int = 4) -> list[Finding]:
         pf = ("protocol_type", protocol_type) if protocol_type else None

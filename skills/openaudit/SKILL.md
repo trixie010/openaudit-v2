@@ -278,6 +278,10 @@ and query it instead of linear reading (it is a MAP, not a researcher - verdicts
 Every pipeline agent in Step 5 receives the KB + functions.csv and must end its report with a
 coverage matrix: one row per in-scope function, verdict = checked-no-finding (cite why) /
 flagged / out-of-scope-exclusion-name. Functions with no row are re-queued to a fresh agent.
+`disclosed-findings-corpus` additionally ends with a validated hint-triage ledger
+(`out/{slug}/reports/disclosed-findings-corpus.hints.csv`): every in-scope function has at
+least one query, and every top-k hint has an `applied` / `refuted` / `unrelated` / `no-hint`
+outcome. A missing row is a coverage gap, not "nothing found".
 
 ### Step 5: Run each skill-based auditing pipeline
 
@@ -388,8 +392,18 @@ external binaries on the source code and produce machine-readable output. Run th
 Run `git init && git add -A && git commit -m init` in the source dir if needed.
 Always use `--metrics=off` with Semgrep to prevent telemetry.
 
-**Category B — AI-driven methodology skills** (pashov, kadenzipfel, forefy, quillai,
-auditmos, trailofbits, archethect, cyfrin, disclosed-findings-corpus): These are structured markdown prompts.
+**Category B — AI-driven methodology skills** (disclosed-findings-corpus, pashov,
+kadenzipfel, forefy, quillai, auditmos, trailofbits, archethect, cyfrin): These are
+structured markdown prompts.
+
+**CATEGORY B LAUNCH ORDER (mandatory)**: the first Category B subagent is ALWAYS
+`disclosed-findings-corpus` (Pipeline 10.5), not Pashov. Launch it first with the KB +
+functions.csv and let it write its candidates + validated hint ledger before starting
+`pashov` or any other Category B agent. Category A tools and the KB may run before it.
+This is scheduling, not shared context: later Category B agents must NOT read
+`reports/disclosed-findings-corpus.*` or its candidates/ledger during Step 5 - discovery
+stays independent, and the corpus report joins the referee only at Step 5.5.
+
 For each one, you the AI agent must:
 
 **Resume + incremental-write (ENFORCED - see [subagent-protocol.md](./subagent-protocol.md))**:
@@ -438,6 +452,12 @@ declaring code clean):
   confidence instead of dropping it.
 - Every dismissed candidate is logged in a "Dropped candidates (with reasons)" section with
   its citation, for the Step 5.5 referee - silently deleting candidates is forbidden.
+- **Corpus hints are leads, not noise.** For `disclosed-findings-corpus`, every retrieved
+  top-k hit gets an outcome in the hint ledger; `applied` needs a candidate + target citation,
+  `refuted` needs the blocking target line + reason, and `unrelated` needs a reason. A
+  top-ranked or high-risk hint may NOT be `unrelated` - use `refuted` with a blocking line,
+  `applied`, or keep it as a LEAD. Never silently drop a hint, and never let a "pending" row
+  reach the referee.
 - End reports with a ranked "Residual risks" list; never with "code looks fine".
 - When in doubt between two severities, report the higher one and note the uncertainty.
 - **Severity is a claim about the PROGRAM'S impact table, not a feeling.** Every finding MUST
@@ -514,9 +534,9 @@ complete); `LEAD` ~= `suspected`; `BLOCKED` = refuted/cleared only with the enfo
 `tracking` (open/triaging/submitted/ignored) stays independent of `status` - dismissing to
 `ignored` never rewrites execution evidence.
 
-Run 4 parallel agents max (fewer on low-RAM machines - one at a time if 4 freezes the host),
-and as many sequential batches as needed with these agents
-until we have run every applicable skill repo. For Solidity audits, skip
+After the corpus-first agent completes, run up to 4 parallel agents max (fewer on low-RAM
+machines - one at a time if 4 freezes the host), and as many sequential batches as needed with
+these agents until we have run every applicable skill repo. For Solidity audits, skip
 `frankcastle-safe-solana` (Solana only), `membrane-core` (CosmWasm only),
 and `hackenproof-skills` (triage workflow, not an audit methodology).
 
@@ -526,6 +546,29 @@ If a skill needs you to install additional software, stop and ask the user for h
 This includes inherited contracts, imported libraries, and extension contracts called via
 delegatecall/staticcall from fallback functions. If the target uses a proxy pattern,
 download and analyze the implementation contract's full source tree.
+
+### Step 5.4: Corpus cross-check (enrichment, not discovery)
+
+Every pipeline in Step 5 ran blind, by design. This step does NOT feed into their discovery and
+does NOT reopen it. It runs once, after all pipelines have written raw candidates to
+`out/{slug}/candidates.csv`, and adds context only:
+
+```bash
+python3 skills/disclosed-findings-corpus/scripts/enrich_corpus_context.py \
+  --candidates out/{slug}/candidates.csv \
+  --target-name <Project> --target-slug <slug> \
+  --protocol-type <amm|vault|lending|staking|bridge> --top 3
+```
+
+The script always excludes the target's own name (and slug via `source_url`), adds/updates a
+`corpus_context` column, and changes no other field. It never drops or adds a candidate.
+Rows whose `source_pipeline` is `disclosed-findings-corpus` are marked `self-sourced`, not
+"independent corroboration". No hit = empty. If the DB is only the tiny sample set, the script
+skips without modifying the file.
+
+`corpus_context` is a hint that a disclosed finding elsewhere looked like this candidate. It is
+context for the Step 5.5 referee, never proof of exploitability and never a substitute for
+verifying the candidate's own target line in Step 5.5/6.
 
 ### Step 5.5: Referee - independent refutation and coverage audit
 
@@ -552,6 +595,17 @@ the finding agents) per finding batch whose only job is refutation:
    citations, or the row re-opens as LEAD. TRIGGER FLOOR: any row tagged ROUTINE-OPERATION
    whose refutation says "only privileged callers" without a completed 3-part bypass answer is
    automatically a referee OVERTURN.
+4b. Corpus hint coverage: run
+   `python3 skills/disclosed-findings-corpus/scripts/validate_hint_ledger.py --ledger
+   out/{slug}/reports/disclosed-findings-corpus.hints.csv --functions out/{slug}/kb/functions.csv
+   --candidates out/{slug}/candidates.csv --target-root <target>`.
+   Re-queue any in-scope function with no ledger row, any `pending`, any blank query, any
+   `applied` without a candidate/citation, and any `refuted`/`unrelated` without a real blocking
+   line/reason. A top-ranked or high-risk hint marked `unrelated` is a referee OVERTURN: it must
+   be re-litigated as `refuted` with a blocking line, `applied`, or a LEAD. A green ledger is
+   required before the corpus pipeline counts as complete. This is the check that turns
+   "retrieval returned a relevant hint" into "a candidate was actually tested" instead of a
+   silent miss.
 5. Cross-category disagreement (AI says safe, fuzz violates, or vice versa) is ESCALATION not
     consensus: keep the higher severity as a LEAD until a PoC settles it.
 6. GATING RULE (validated 2026-09-11): a gate is NOT a blocker when it is a protocol-INTERNAL
@@ -566,7 +620,9 @@ the finding agents) per finding batch whose only job is refutation:
     ignoring the finding agent's label, and fills the four confirm axes (`program_minimum`,
     `evidence_boundary`, `submission_advice`, `dup_risk`). A described impact that matches a named payable impact class cannot be
     rated below it. If `out/{slug}/poc-results.md` exists, read its PoC table FIRST: a passing PoC
-    asserting the impact outranks any agent opinion on exploitability AND severity.
+    asserting the impact outranks any agent opinion on exploitability AND severity. If
+    `corpus_context` is populated on a candidate, weigh it as corroborating context, not as
+    independent proof - the target citation requirement still applies.
 
 8. EXECUTION SKEPTIC PASS (§8, after §7): for every finding at `confirmed-*`, run the
    fresh-context skeptic from the evidence-discipline block (blind to the finder's chain),

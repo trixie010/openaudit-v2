@@ -268,9 +268,16 @@ def cmd_parse(args):
         rows = list(csv.DictReader(fh))
 
     produced = []
+    skipped = 0
     for r in rows:
         sev_raw = (r.get("referee_severity") or r.get("severity_claim") or "").strip()
         sev = norm_sev(sev_raw)
+        tracking = (r.get("tracking") or "").strip().lower()
+        verdict_raw = (r.get("referee_verdict") or "").strip().upper()
+        advice = (r.get("submission_advice") or "").strip().lower()
+        if tracking == "ignored" or verdict_raw == "BLOCKED" or advice == "drop":
+            skipped += 1
+            continue
         title = (r.get("title") or "").strip()
         if not title:
             vt = (r.get("vulnerability_type") or "").strip()
@@ -306,6 +313,7 @@ def cmd_parse(args):
 
     hm = [p for p in produced if p["severity"] in SEV_HM]
     log(f"[parse] {len(produced)} rows -> {len(hm)} H/M  "
+        f"skipped_blocked={skipped}  "
         f"sev={dict(Counter(p['severity'] for p in produced))}  "
         f"read_confirmed={sum(1 for p in hm if p['read_confirmed'])}  "
         f"poc_backed={sum(1 for p in hm if p['submitted'])}")

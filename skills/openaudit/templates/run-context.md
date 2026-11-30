@@ -29,3 +29,5 @@ Rules:
 6. Incremental writes only: append each settled finding / kritt-row flip immediately, then update
    `PROGRESS`. Before promoting a candidate, dedup it against `HANDOFF` - a dup is logged as
    `dup-of:<id>`, never re-promoted.
+7. Category B launch order: `disclosed-findings-corpus` runs FIRST. Later Category B agents must
+   not read its report, candidates, or hint ledger during Step 5; it joins at Step 5.5.

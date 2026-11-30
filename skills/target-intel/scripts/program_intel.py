@@ -85,23 +85,36 @@ def extract_section(text, start_pat, stop_pat, limit=40):
     start_re = re.compile(start_pat, re.I)
     stop_re = re.compile(stop_pat, re.I)
     bullets, active = [], False
+
+    def push(value):
+        value = (value or "").strip(" \t:-")
+        if not value or value.lower() in {"none", "n/a", "na"}:
+            return
+        for part in re.split(r"\s*;\s*", value):
+            part = part.strip(" \t:-")
+            if part and part not in bullets:
+                bullets.append(part)
+
     for ln in text.splitlines():
         s = ln.strip()
         if active and stop_re.match(s):
             active = False
             continue
-        if not active and start_re.search(s):
-            active = True
-            continue
+        if not active:
+            m = start_re.search(s)
+            if m:
+                active = True
+                # Inline pages often say "Known issues: X is out of scope" on
+                # one line. Capture the tail instead of discarding the line.
+                push(s[m.end():])
+                continue
         if active:
             m = re.match(r"^([-*\u2022]|\d+[.)])\s+(.*)", s)
             if m:
-                b = m.group(2).strip()
-                if b and b not in bullets:
-                    bullets.append(b)
-                    if len(bullets) >= limit:
-                        break
-    return bullets
+                push(m.group(2))
+                if len(bullets) >= limit:
+                    break
+    return bullets[:limit]
 
 
 def extract_response_hours(text):

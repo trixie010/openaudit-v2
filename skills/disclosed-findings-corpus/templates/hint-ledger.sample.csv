@@ -1,0 +1,3 @@
+unit_key,function,file,line,query,hint_rank,hint_title,hint_source,hint_url,outcome,citation,candidate_id,reason
+Vault.deposit,Vault.deposit,src/Vault.sol,2,"deposit mints shares before asset transfer",1,"First depositor share inflation","sherlock","https://example.invalid/report","applied","src/Vault.sol:2","C-001",""
+Vault.withdraw,Vault.withdraw,src/Vault.sol,3,"withdraw burns shares with rounding",,,,,"no-hint","","","top-3 returned only unrelated staking-reward rows"

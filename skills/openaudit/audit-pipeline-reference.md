@@ -38,6 +38,13 @@ resumability (subagent-protocol.md).
 Each skill targets different vulnerability classes and uses different techniques.
 Running all of them provides defense-in-depth: what one misses, another catches.
 
+**Mandatory Category B launch order**: Pipeline numbers are stable IDs, not launch order.
+Pipeline 10.5 `disclosed-findings-corpus` is the FIRST Category B agent, before Pipeline 4
+Pashov and every other Category B skill. Let it write its candidates + validated hint ledger
+first, then start Pashov. Later Category B agents must not read its report/candidates/ledger
+during Step 5; the corpus pipeline remains an independent vote for Step 5.5. This ordering is
+a scheduling rule, not a blind-rule exception.
+
 ### Category C: Fuzzing Executor (Recon Magic + Chimera + Medusa + Echidna)
 
 See [fuzzing-pipeline.md](./fuzzing-pipeline.md) for the full operating procedure. Runs as a
@@ -98,6 +105,8 @@ shared `out/{protocol_slug}/candidates.csv`; violations become Foundry PoC skele
 ### Pipeline 4: Pashov Solidity Auditor (AI methodology, v4.1)
 - **Repo**: `deps/pashov-skills/`
 - **Type**: Category B — AI-driven methodology
+- **Launch position**: SECOND Category B agent, only after Pipeline 10.5's corpus candidates +
+  validated hint ledger are written. Never start Pashov ahead of the corpus pass.
 - **What it finds**: Business logic bugs, attack vectors across 12 specialist agent lenses
 - **Skill file**: `deps/pashov-skills/solidity-auditor/SKILL.md`
 - **How to run**:
@@ -287,7 +296,7 @@ Write `{output_dir}/accounting-first.md` with one row per path and the invariant
   works standalone without MCP.
 - **Output**: Write to `{output_dir}/archethect-sc-auditor.md`
 
-### Pipeline 10.5: Disclosed Findings Corpus (Category B, retrieval-grounded)
+### Pipeline 10.5: Disclosed Findings Corpus (Category B, FIRST retrieval-grounded)
 - **Skill**: `skills/disclosed-findings-corpus/SKILL.md` (local addition, not a `deps/` submodule)
 - **Type**: Category B — AI methodology, grounded by retrieval over past disclosed findings
 - **What it finds**: recurrent, well-documented DeFi bug classes (oracle manipulation, share
@@ -305,12 +314,19 @@ Write `{output_dir}/accounting-first.md` with one row per path and the invariant
      retrieved pattern with no target line to point at is REFUTED/UNANSWERED
   4. Write findings to `out/{protocol_slug}/reports/disclosed-findings-corpus.md`, and record
      which retrieved finding (title + source) grounded each one
+  5. Write the mandatory hint-triage ledger
+     `out/{protocol_slug}/reports/disclosed-findings-corpus.hints.csv` - one row per in-scope
+     function, every top-k hint marked `applied|refuted|unrelated|no-hint`, with a target
+     `file:line` for applied/refuted. Validate it with
+     `scripts/validate_hint_ledger.py` before the Step 5.5 referee; `pending` rows and
+     uncovered functions are gaps, not "nothing found".
 - **Dedup use is separate** (Step 7 / confirm time): `python scripts/retrieval/query.py "<finding>" --dedup --protocol-name "<target>"`
   uses a protocol-name substring scope (so `Tornado` matches `Tornado.Cash`) — never call it
   during Step 5 discovery (blind rule)
-- **Why alongside the blind pipelines, not instead**: it is an ADDITIONAL vote, same tier as
-  pashov/kadenzipfel/forefy — let Step 5.5's referee weigh it with the rest
-- **Output**: `{output_dir}/disclosed-findings-corpus.md`
+- **Why first, not instead**: run it before Pashov so corpus hints become candidates and a
+  validated ledger early. It remains an ADDITIONAL independent vote, same tier as
+  pashov/kadenzipfel/forefy — Step 5.5's referee weighs it with the rest.
+- **Output**: `{output_dir}/disclosed-findings-corpus.md` + `{output_dir}/disclosed-findings-corpus.hints.csv`
 
 ### Pipeline 11: Recon Magic Fuzzing Executor (Category C)
 - **Repo**: `deps/recon-magic-framework` (Python workflow engine, 75 phase-prompt files)
