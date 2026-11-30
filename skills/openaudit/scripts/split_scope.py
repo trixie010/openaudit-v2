@@ -7,7 +7,7 @@ round-robined.
 
 Examples:
   python3 skills/openaudit/scripts/split_scope.py --slug mytarget --target-root eval-runs/x/target
-  python3 skills/openaudit/scripts/split_scope.py --slug mytarget --parts 2
+  python3 skills/openaudit/scripts/split_scope.py --slug mytarget --parts 6 --group-depth 2
 """
 from __future__ import annotations
 
@@ -36,6 +36,8 @@ def main():
     parser.add_argument("--scope-file", default=None)
     parser.add_argument("--target-root", default=None)
     parser.add_argument("--parts", type=int, default=2)
+    parser.add_argument("--group-depth", type=int, default=0,
+                        help="keep the first N path components together (0 = per file)")
     parser.add_argument("--out-dir", default=None)
     args = parser.parse_args()
 
@@ -57,23 +59,42 @@ def main():
     buckets = [[] for _ in range(args.parts)]
     sizes = [0 for _ in range(args.parts)]
     root = Path(args.target_root) if args.target_root else None
+    if root and not root.exists():
+        print(f"target root not found: {root}", file=sys.stderr)
+        return 1
+
+    groups = {}
+    for item in files:
+        if args.group_depth > 0:
+            key = "/".join(Path(item).parts[:args.group_depth])
+        else:
+            key = item
+        groups.setdefault(key, []).append(item)
 
     if root:
         weighted = []
-        for item in files:
-            path = root / item
-            try:
-                size = path.stat().st_size
-            except OSError:
-                size = 0
-            weighted.append((size, item))
-        for size, item in sorted(weighted, reverse=True):
+        resolved = 0
+        for key, items in groups.items():
+            group_size = 0
+            for item in items:
+                path = root / item
+                try:
+                    group_size += path.stat().st_size
+                    resolved += 1
+                except OSError:
+                    pass
+            weighted.append((group_size, items))
+        if resolved == 0:
+            print(f"no scope files resolved under {root}; check --target-root", file=sys.stderr)
+            return 1
+        for size, items in sorted(weighted, key=lambda pair: pair[0], reverse=True):
             index = min(range(args.parts), key=lambda i: sizes[i])
-            buckets[index].append(item)
+            buckets[index].extend(items)
             sizes[index] += size
     else:
-        for index, item in enumerate(files):
-            buckets[index % args.parts].append(item)
+        for key, items in groups.items():
+            index = min(range(args.parts), key=lambda i: len(buckets[i]))
+            buckets[index].extend(items)
 
     out_dir.mkdir(parents=True, exist_ok=True)
     manifest = {"scope_file": str(scope_path), "parts": []}

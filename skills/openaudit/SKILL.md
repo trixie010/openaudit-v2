@@ -144,6 +144,11 @@ Sourcify/Etherscan/Blockscout, reconstructs roles and upgrade history, and write
 - Get the smart contract name from the blockchain explorer
 - Save all the smart contract source code files to `out/{protocol_slug}/src` folder
 - Save all the ABI files `out/{protocol_slug}/abi` folder
+- For source-repo/contest targets, also write every in-scope source path, relative to the target
+  root, to `out/{protocol_slug}/in-scope-files.txt`. This is the scope authority for the KB
+  scripts and for `split_scope.py`; address-only intake writes it automatically, repo targets must
+  create it explicitly. Example for `out/{slug}/src`:
+  `find out/{slug}/src -type f -name '*.sol' -printf '%P\n' | sort > out/{slug}/in-scope-files.txt`
 
 **If the contract uses a proxy pattern** (EIP-1967, etc.), download the implementation contract's
 full source tree, not the proxy's minimal code.
@@ -314,23 +319,39 @@ review misses. Accounting-heavy targets (vault, AMM, lending, staking, bridge,
 escrow) should also run Pipeline 8.6's accounting-first money-map pass and write
 `out/{slug}/reports/accounting-first.md`.
 
-**RACE MODE (bounties/contests, 2 hunters max)**: when first-report speed matters, run the
-corpus pipeline first, not the whole roster.
+**RACE MODE (bounties/contests, 2 concurrent hunters)**: when first-report speed matters, run
+the corpus pipeline first, not the whole roster. Two is a CONCURRENCY cap (host/API), not a cap
+on total shards: large codebases get more shards and run them in waves.
 
-- **Phase 1 - corpus fastlane.** Split the scope into two disjoint lists:
-  `python3 skills/openaudit/scripts/split_scope.py --slug {slug} --target-root <target>`.
-  Launch exactly two `disclosed-findings-corpus` hunters, one per `fastlane/scope-*.txt`, and
-  have each append to its own `out/{slug}/candidates.corpus-{1,2}.csv` as it finds candidates.
-  Do not wait for final reports.
+- **Phase 1 - corpus fastlane.** Split the scope into coherent, disjoint shards:
+  `python3 skills/openaudit/scripts/split_scope.py --slug {slug} --target-root <target> --parts <N> --group-depth <D>`.
+  Use `--group-depth` to keep a subtree together (e.g. `2` for `src/core/*`; `0` = per file).
+  Shard by subsystem/contract cluster (core accounting, vault, oracle, whitelist/access,
+  periphery), NOT by individual class - a class split hides inheritance and cross-contract
+  trigger paths. Keep each cluster's dependencies in the same shard. Launch at most two
+  `disclosed-findings-corpus` hunters at a time, one per `fastlane/scope-{i}.txt`; when one
+  finishes, start the next shard. Each writes to its own
+  `out/{slug}/candidates.corpus-{i}.csv` and hint ledger as it finds candidates. Do not wait for
+  final reports. For a single huge contract, split by function family but give one owner to the
+  cross-function value flow.
 - **Claim and verify.** After each append run
   `python3 skills/openaudit/scripts/fastlane.py --slug {slug} --phase corpus --platform immunefi`.
   It claims each root cause in `out/{slug}/submission_ledger.csv`, writes `fastlane/{id}.task.md`,
   and refuses to queue a duplicate root key. The parent agent (not another subagent) immediately
   writes/attaches the PoC, runs the review gate, and drafts the report. Submit manually only after
-  the gate is ready; Immunefi reports are non-editable.
-- **Phase 2 - remaining Category B.** Start Pashov/other agents only after the corpus findings are
-  **submitted with PoC**. Run at most two at a time, append to `out/{slug}/candidates.csv`, then
-  run `fastlane.py --phase full` for the same claim/verify/submit loop.
+  the gate is ready; Immunefi reports are non-editable. Record the submission immediately:
+  `fastlane.py --slug {slug} --mark {id}=submitted --reference <submission-url>`.
+- **Phase 2 - remaining Category B.** Start Pashov/other agents only after every corpus finding is
+  **submitted with PoC** (check the ledger has no non-submitted corpus rows). Before launching
+  them, update `out/{slug}/handoff/submitted-findings.md` with each submitted finding's id, title,
+  severity, root cause, `file:line`, `dup_signature`, and submission reference. Give later agents
+  ONLY that handoff - never the corpus report, candidates, or ledger. Instruct them: "If you reach
+  the same root cause, mark `duplicate-of:<id>` and pivot; if it is the same code area but a
+  different root cause, continue." Do not ban files or areas - that creates coverage holes.
+  Merge the two split files once with `fastlane.py --slug {slug} --phase corpus --merge`; this
+  writes the canonical `out/{slug}/candidates.csv` for Step 5.4. Then run at most two agents at a
+  time, append to `candidates.csv`, and run `fastlane.py --phase full` for the same
+  claim/verify/submit loop.
 
 A second payable finding while verifying goes on the queue - never spawn a separate verifier
 subagent. If one hunter finishes, start the next high-yield scope, not the same one.

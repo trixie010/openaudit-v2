@@ -25,10 +25,14 @@ Usage:
         --candidates out/{slug}/candidates.csv \
         --target-root /path/to/target
 
+For a split fastlane hunter add `--scope-file out/{slug}/fastlane/scope-{N}.txt`
+so coverage is checked only against that hunter's half of the target.
+
 Exit code 0 = ledger is referee-ready; 1 = gaps/errors (prints every one).
 """
 import argparse
 import csv
+import os
 import re
 import sys
 from collections import defaultdict
@@ -79,6 +83,18 @@ def load_in_scope_functions(path):
     ]
 
 
+def norm_path(path):
+    return os.path.normpath((path or "").strip()).lstrip("./")
+
+
+def load_scope_files(path):
+    return {
+        norm_path(line)
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    }
+
+
 def load_candidate_ids(path):
     if not path or not path.exists():
         return None
@@ -112,6 +128,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--ledger", required=True, type=Path)
     ap.add_argument("--functions", type=Path, help="kb/functions.csv for coverage")
+    ap.add_argument("--scope-file", type=Path,
+                    help="restrict coverage to files in this split scope (race mode)")
     ap.add_argument("--candidates", type=Path, help="candidates.csv (applied ids must exist)")
     ap.add_argument("--target-root", type=Path, help="verify citation file:line exists")
     ap.add_argument("--allow-pending", action="store_true", help="pre-flight only, not referee")
@@ -136,6 +154,15 @@ def main():
             print(f"[ledger] ERROR: functions.csv not found: {args.functions}", file=sys.stderr)
             return 1
         funcs = load_in_scope_functions(args.functions)
+        if args.scope_file:
+            if not args.scope_file.exists():
+                print(f"[ledger] ERROR: scope file not found: {args.scope_file}", file=sys.stderr)
+                return 1
+            scope_files = load_scope_files(args.scope_file)
+            funcs = [f for f in funcs if norm_path(f.get("file", "")) in scope_files]
+            if not funcs:
+                print("[ledger] ERROR: scope filter matched no in-scope functions", file=sys.stderr)
+                return 1
         for f in funcs:
             bare_to_full[norm_name(f.get("function", ""))].append(f.get("function", ""))
 

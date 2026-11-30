@@ -176,6 +176,13 @@ Retrieval coverage is part of audit coverage.
    (`rows`, `covered`, `applied`, `refuted`, `unrelated`, `no-hint`,
    `pending=0`) and any high-risk function with only `no-hint`.
 
+   **Race mode / split hunters:** when the orchestrator assigns
+   `fastlane/scope-{N}.txt`, write candidates to
+   `out/{protocol_slug}/candidates.corpus-{N}.csv` and the hint ledger to
+   `out/{protocol_slug}/reports/disclosed-findings-corpus.hints-{N}.csv`.
+   Never write to the shared `candidates.csv`; two hunters must not overwrite
+   each other. Use those exact paths in the validator below.
+
 5. **Answer kritt.md rows** exactly like every other Category B pipeline does
    in Step 5 - this pipeline's angle is an ADDITIONAL vote on Tier S rows, not
    a replacement for whichever pipeline already answered a row.
@@ -189,6 +196,11 @@ python scripts/validate_hint_ledger.py \
   --candidates out/{slug}/candidates.csv \
   --target-root /path/to/target
 ```
+
+For a split hunter, substitute `candidates.corpus-{N}.csv` and
+`disclosed-findings-corpus.hints-{N}.csv` for the shared paths, and add
+`--scope-file out/{slug}/fastlane/scope-{N}.txt` so coverage is checked only
+against your half of the target.
 
 It fails on: missing in-scope function coverage, `pending`, a blank query,
 `applied` without a candidate/citation, `refuted` without a blocking citation

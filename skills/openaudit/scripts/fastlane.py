@@ -12,6 +12,7 @@ Examples:
   python3 skills/openaudit/scripts/fastlane.py --slug mytarget --phase corpus
   python3 skills/openaudit/scripts/fastlane.py --slug mytarget --phase full --platform immunefi --top 10
   python3 skills/openaudit/scripts/fastlane.py --slug mytarget --candidates out/mytarget/candidates.corpus-a.csv --candidates out/mytarget/candidates.corpus-b.csv
+  python3 skills/openaudit/scripts/fastlane.py --slug mytarget --mark-submitted C-001 --reference https://bugs.example/123
 """
 from __future__ import annotations
 
@@ -39,6 +40,13 @@ LEDGER_FIELDS = [
     "ledger_status", "task_path", "report_path", "submitted_at", "reference", "notes",
 ]
 POC_MARKERS = ("executable", "differential", "written", "passing", "verified", "poc", "tested")
+CANDIDATE_FIELDS = [
+    "id", "source_pipeline", "severity_claim", "vulnerability_type", "file", "line",
+    "summary", "malicious_actor", "trigger_flow", "malicious_input_example", "exploitable",
+    "status", "tracking", "dup_signature", "program_minimum", "evidence_boundary",
+    "submission_advice", "dup_risk", "poc_status", "referee_verdict", "corpus_context",
+]
+LEDGER_STATUSES = ("claimed", "verifying", "poc-ready", "reported", "submitted", "duplicate", "blocked")
 
 
 def log(*args):
@@ -78,7 +86,7 @@ def is_active(row):
 def root_key(row):
     signature = (row.get("dup_signature") or "").strip()
     if signature:
-        return "sig:" + signature
+        return signature if signature.startswith("sig:") else "sig:" + signature
     return "loc:%s:%s:%s" % (
         (row.get("file") or "").strip(),
         (row.get("line") or "").strip(),
@@ -89,6 +97,48 @@ def root_key(row):
 def load_candidates(path):
     with path.open(encoding="utf-8", errors="replace") as handle:
         return list(csv.DictReader(handle))
+
+
+def write_candidates(path, rows):
+    fields = list(CANDIDATE_FIELDS)
+    for row in rows:
+        for key in row:
+            if key and key not in fields:
+                fields.append(key)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fields)
+        writer.writeheader()
+        for row in rows:
+            writer.writerow({key: row.get(key, "") for key in fields})
+
+
+def merge_candidates(path, rows):
+    existing = load_candidates(path) if path.exists() else []
+    by_id = {}
+    by_root = {}
+    for row in existing + rows:
+        candidate_id = (row.get("id") or "").strip()
+        key = root_key(row)
+        target = by_id.get(candidate_id) if candidate_id else None
+        if target is None:
+            target = by_root.get(key)
+        if target is None:
+            target = dict(row)
+            if candidate_id:
+                by_id[candidate_id] = target
+            by_root[key] = target
+        else:
+            target.update({
+                k: v for k, v in row.items()
+                if k != "id" and (v or "").strip()
+            })
+            if candidate_id and candidate_id not in by_id:
+                by_id[candidate_id] = target
+            by_root.setdefault(key, target)
+    merged = list(by_root.values())
+    write_candidates(path, merged)
+    return len(merged)
 
 
 def load_ledger(path):
@@ -161,6 +211,12 @@ def main():
     parser.add_argument("--candidates", action="append", default=None,
                         help="repeatable; default: candidates.corpus-*.csv for corpus phase, "
                              "else candidates.csv")
+    parser.add_argument("--merge", action="store_true",
+                        help="merge loaded candidates into out/{slug}/candidates.csv (dedup by id/root)")
+    parser.add_argument("--mark", action="append", default=[], metavar="ID=STATUS",
+                        help="set an existing ledger row status; repeatable")
+    parser.add_argument("--reference", default="", help="submission reference for --mark ID=submitted")
+    parser.add_argument("--notes", default="", help="notes for --mark")
     parser.add_argument("--ledger", default=None)
     parser.add_argument("--out", default=None)
     parser.add_argument("--top", type=int, default=8)
@@ -175,9 +231,10 @@ def main():
     else:
         candidate_paths = [base / "candidates.csv"]
     missing = [path for path in candidate_paths if not path.exists()]
-    if missing:
+    if missing and not args.mark:
         log("candidates not found: " + ", ".join(str(path) for path in missing))
         return 1
+    candidate_paths = [path for path in candidate_paths if path.exists()]
 
     ledger_path = Path(args.ledger) if args.ledger else base / "submission_ledger.csv"
     out_dir = Path(args.out) if args.out else base / "fastlane"
@@ -191,10 +248,40 @@ def main():
     for row in rows:
         unique[(row.get("id") or "").strip() or root_key(row)] = row
     rows = list(unique.values())
+    if args.merge:
+        merged_path = base / "candidates.csv"
+        merged_count = merge_candidates(merged_path, rows)
+        log(f"[fastlane] merged {len(rows)} rows into {merged_path} ({merged_count} unique)")
+
     ledger = load_ledger(ledger_path)
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    if args.mark:
+        by_mark_id = {row.get("id", ""): row for row in ledger if row.get("id")}
+        for mark in args.mark:
+            candidate_id, _, status = mark.partition("=")
+            candidate_id = candidate_id.strip()
+            status = status.strip().lower()
+            if status not in LEDGER_STATUSES:
+                log(f"invalid ledger status {status!r}; choose from {', '.join(LEDGER_STATUSES)}")
+                return 1
+            existing = by_mark_id.get(candidate_id)
+            if existing is None:
+                log(f"ledger id not found: {candidate_id}")
+                return 1
+            existing["ledger_status"] = status
+            if status == "submitted":
+                existing["submitted_at"] = now
+                if args.reference:
+                    existing["reference"] = args.reference
+            if args.notes:
+                existing["notes"] = args.notes
+            log(f"[fastlane] marked {candidate_id} -> {status}")
+        write_ledger(ledger_path, ledger)
+        if not candidate_paths:
+            return 0
+
     by_id = {row.get("id", ""): row for row in ledger if row.get("id")}
     by_key = {row.get("root_key", ""): row for row in ledger if row.get("root_key")}
-    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
 
     claimed = []
     duplicates = []
@@ -237,7 +324,8 @@ def main():
             existing["task_path"] = str(task_path)
         if poc_backed and not existing.get("notes"):
             existing["notes"] = "PoC-backed; run review gate and prepare report"
-        claimed.append(existing)
+        if current in ("", "claimed", "verifying") and existing.get("ledger_status") in ("claimed", "poc-ready"):
+            claimed.append(existing)
 
     write_ledger(ledger_path, ledger)
 
