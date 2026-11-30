@@ -112,6 +112,9 @@ def load_candidates(path):
             "dup_signature": norm_sig(r.get("dup_signature")),
             "status": (r.get("status") or "").strip(),
             "verdict": (r.get("referee_verdict") or "").strip(),
+            "tracking": (r.get("tracking") or "").strip(),
+            "advice": (r.get("submission_advice") or "").strip(),
+            "poc_status": (r.get("poc_status") or "").strip(),
             "program_minimum": r.get("program_minimum", ""),
             "text": " ".join(filter(None, [
                 title, r.get("summary", ""), r.get("vulnerability_type", ""),
@@ -414,6 +417,8 @@ def main():
             "evidence_missing": ev_missing, "impact_ok": impact_ok,
             "corpus": chits, "file": c["file"], "line": c["line"],
             "vuln_type": c.get("vuln_type", ""),
+            "status": c["status"], "tracking": c["tracking"],
+            "advice": c["advice"], "poc_status": c["poc_status"],
             "dup_signature": c["dup_signature"], "summary": c["summary"],
         })
 
@@ -444,9 +449,39 @@ def main():
             for x in r["fixes"]:
                 lines.append(f"    - fix: {x}")
         lines.append("")
+    poc_queue = [
+        r for r in results
+        if r["status"].lower().startswith("confirmed")
+        and not is_poc_backed(r["status"], r["poc_status"])
+        and r["impact_ok"]
+        and r["tracking"].lower() != "ignored"
+        and r["advice"].lower() not in ("drop",)
+        and not any(
+            "generic-hygiene" in x or "admin-config/centralization" in x
+            for x in r["reasons"]
+        )
+    ]
+    sev_rank = {"Critical": 0, "High": 1, "Medium": 2, "Low": 3, "Info": 4, "Unknown": 5}
+    poc_queue.sort(key=lambda r: (sev_rank.get(r["severity"], 9), r["id"]))
+    if poc_queue:
+        lines.append(f"## PoC queue ({len(poc_queue)})")
+        lines.append("")
+        lines.append("Confirmed candidates with impact evidence but no PoC, ordered by severity.")
+        lines.append("")
+        lines.append("| Order | ID | Sev | File:line | Why |")
+        lines.append("|---:|---|---|---|---|")
+        for n, r in enumerate(poc_queue, 1):
+            why = "; ".join(r["reasons"][:1]) or "missing PoC"
+            lines.append(
+                f"| {n} | {r['id']} | {r['severity']} | "
+                f"`{r['file']}:{r['line']}` | {why[:90]} |"
+            )
+        lines.append("")
     (out_dir / "review.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (out_dir / "poc_queue.json").write_text(
+        json.dumps(poc_queue, indent=2, ensure_ascii=False), encoding="utf-8")
 
-    log(f"[review] {dict(counts)} -> {out_dir/'review.md'}")
+    log(f"[review] {dict(counts)}  poc_queue={len(poc_queue)} -> {out_dir/'review.md'}")
     blockers = counts.get("duplicate", 0) + counts.get("high-risk", 0)
     if args.fail_on_blocker and blockers:
         return 2

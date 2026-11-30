@@ -766,7 +766,10 @@ disclosed corpus (protocol-scoped dedup), intra-run siblings, the institutional-
 (payability; domain-only-Critical; Low/Info out-of-scope), and evidence completeness
 (file:line, trigger path, `status=confirmed-*` AND a PoC marker in `poc_status` -
 written/passing/executable/differential; `confirmed-read` is NOT submission-grade). It writes
-`out/{slug}/review/review.md` + `review.jsonl`, one verdict per candidate:
+`out/{slug}/review/review.md` + `review.jsonl`, one verdict per candidate, and
+`out/{slug}/review/poc_queue.json` for the confirmed candidates that already have impact/evidence
+but still need a PoC. The queue is ordered High before Medium and excludes generic/admin claims
+that need impact scoping first. Work it top-down in Step 6; do not re-discover the same queue:
 
 - `duplicate` - matches a submitted finding, prior audit, corpus entry, an earlier candidate, or a
   past institutional-memory `duplicate`/`accepted` entry. Drop, or reframe ONLY if the root cause
