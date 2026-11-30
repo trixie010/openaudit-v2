@@ -445,8 +445,11 @@ def cmd_score(args):
         "recall_read_confirmed": recall_read(list(range(len(gt)))),
         "recall_high": recall(high_idx),
         "recall_medium": recall(med_idx),
+        "recall_high_confirmed": recall_conf(high_idx),
+        "recall_medium_confirmed": recall_conf(med_idx),
         "precision_submitted": (len(aligned_sub) / len(sub_idx)) if sub_idx else None,
         "precision_read_confirmed": (len(aligned_read) / len(read_idx)) if read_idx else None,
+        "poc_backed_coverage": (len(sub_idx) / len(read_idx)) if read_idx else None,
         "false_positives": len(fp),
         "false_positives_read_confirmed": len(fp_read),
         "duplicates": sum(c - 1 for _, c in dups),
@@ -477,6 +480,9 @@ def cmd_score(args):
     lines.append(f"| Recall - read-confirmed | {pct(score['recall_read_confirmed'])} ({score['matched_gt_read_confirmed']}/{score['gt_total']}) |")
     lines.append(f"| Recall - High | {pct(score['recall_high'])} |")
     lines.append(f"| Recall - Medium | {pct(score['recall_medium'])} |")
+    lines.append(f"| Recall - High (PoC-backed) | {pct(score['recall_high_confirmed'])} |")
+    lines.append(f"| Recall - Medium (PoC-backed) | {pct(score['recall_medium_confirmed'])} |")
+    lines.append(f"| PoC-backed coverage | {pct(score['poc_backed_coverage'])} |")
     lines.append(f"| Precision - PoC-backed | {pct(score['precision_submitted'])} |")
     lines.append(f"| Precision - read-confirmed | {pct(score['precision_read_confirmed'])} |")
     lines.append(f"| False positives (PoC-backed) | {score['false_positives']} |")

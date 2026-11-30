@@ -81,6 +81,11 @@ Outputs, under `--workdir`:
 - **Duplicates** = extra aligned produced rows beyond the first per GT root.
   This is the metric to minimize; it maps to C4/Sherlock duplicate penalties.
 - **Per-severity recall** = separate High vs Medium recall (missing Highs hurts most).
+- **Per-severity PoC-backed recall** = the same split at submission grade. A 100%
+  High recall that is only read-confirmed is not a 100% High submission result.
+- **PoC-backed coverage** = produced PoC-backed H/M / produced read-confirmed H/M.
+  Low coverage = the pipeline is producing plausible-but-unproven findings. Use it
+  to separate discovery quality from verification throughput before tuning either.
 
 Matching is a deterministic TF-IDF shortlist (cosine over title+body vs
 title+summary+trigger). Each GT is matched by its best produced row; produced rows
