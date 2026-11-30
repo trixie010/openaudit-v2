@@ -149,6 +149,7 @@ def main():
     covered = set()
     bare_to_full = defaultdict(list)
     funcs = []
+    scope_files = None
     if args.functions:
         if not args.functions.exists():
             print(f"[ledger] ERROR: functions.csv not found: {args.functions}", file=sys.stderr)
@@ -162,6 +163,10 @@ def main():
             funcs = [f for f in funcs if norm_path(f.get("file", "")) in scope_files]
             if not funcs:
                 print("[ledger] ERROR: scope filter matched no in-scope functions", file=sys.stderr)
+                return 1
+            rows = [r for r in rows if norm_path(r.get("file", "")) in scope_files]
+            if not rows:
+                print("[ledger] ERROR: no ledger rows for this scope", file=sys.stderr)
                 return 1
         for f in funcs:
             bare_to_full[norm_name(f.get("function", ""))].append(f.get("function", ""))
