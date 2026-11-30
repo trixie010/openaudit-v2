@@ -314,6 +314,27 @@ review misses. Accounting-heavy targets (vault, AMM, lending, staking, bridge,
 escrow) should also run Pipeline 8.6's accounting-first money-map pass and write
 `out/{slug}/reports/accounting-first.md`.
 
+**RACE MODE (bounties/contests, 2 hunters max)**: when first-report speed matters, run the
+corpus pipeline first, not the whole roster.
+
+- **Phase 1 - corpus fastlane.** Split the scope into two disjoint lists:
+  `python3 skills/openaudit/scripts/split_scope.py --slug {slug} --target-root <target>`.
+  Launch exactly two `disclosed-findings-corpus` hunters, one per `fastlane/scope-*.txt`, and
+  have each append to its own `out/{slug}/candidates.corpus-{1,2}.csv` as it finds candidates.
+  Do not wait for final reports.
+- **Claim and verify.** After each append run
+  `python3 skills/openaudit/scripts/fastlane.py --slug {slug} --phase corpus --platform immunefi`.
+  It claims each root cause in `out/{slug}/submission_ledger.csv`, writes `fastlane/{id}.task.md`,
+  and refuses to queue a duplicate root key. The parent agent (not another subagent) immediately
+  writes/attaches the PoC, runs the review gate, and drafts the report. Submit manually only after
+  the gate is ready; Immunefi reports are non-editable.
+- **Phase 2 - remaining Category B.** Start Pashov/other agents only after the corpus findings are
+  **submitted with PoC**. Run at most two at a time, append to `out/{slug}/candidates.csv`, then
+  run `fastlane.py --phase full` for the same claim/verify/submit loop.
+
+A second payable finding while verifying goes on the queue - never spawn a separate verifier
+subagent. If one hunter finishes, start the next high-yield scope, not the same one.
+
 Most skill repos are in `deps/`; local additions live under `skills/`
 (`disclosed-findings-corpus`, `vigilo_poc`, `vigilo_report`, `target-intel`).
 There are three categories of pipelines:
