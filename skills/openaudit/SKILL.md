@@ -783,7 +783,9 @@ written/passing/executable/differential; `confirmed-read` is NOT submission-grad
 - `ready` - receipts complete and impact payable.
 
 **Gate rule:** ONLY `ready` findings may be promoted to submission grade or written as a `submit`
-row. `uncertain` goes back to Step 6 for a PoC; `duplicate`/`known-issue` are dropped; `high-risk`
+row. Never leave `submission_advice=submit` on a `confirmed-read` row; use `poc-needed` until the
+review gate is `ready`. `evalctl.py` reports this mismatch as a submission overclaim and expects 0.
+`uncertain` goes back to Step 6 for a PoC; `duplicate`/`known-issue` are dropped; `high-risk`
 is fixed or dropped. The script is deterministic *evidence*, not the final word - a fresh reviewer
 subagent re-checks every `uncertain`/`high-risk` and may upgrade only with NEW receipts (never by
 opinion, never by another agent's say-so). Re-run the gate after fixes; it is idempotent.

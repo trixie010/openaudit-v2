@@ -301,6 +301,8 @@ def cmd_parse(args):
             "line": r.get("line", ""),
             "status": status,
             "referee_verdict": verdict,
+            "submission_advice": advice,
+            "poc_status": poc_status,
             "read_confirmed": read_confirmed,
             "poc_backed": poc_backed,
             "submitted": submitted,
@@ -312,11 +314,15 @@ def cmd_parse(args):
             fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
 
     hm = [p for p in produced if p["severity"] in SEV_HM]
+    overclaims = [p for p in hm if p["submission_advice"] == "submit" and not p["submitted"]]
     log(f"[parse] {len(produced)} rows -> {len(hm)} H/M  "
         f"skipped_blocked={skipped}  "
         f"sev={dict(Counter(p['severity'] for p in produced))}  "
         f"read_confirmed={sum(1 for p in hm if p['read_confirmed'])}  "
-        f"poc_backed={sum(1 for p in hm if p['submitted'])}")
+        f"poc_backed={sum(1 for p in hm if p['submitted'])}  "
+        f"submit_without_poc={len(overclaims)}")
+    if overclaims:
+        log("[parse] overclaims: " + ", ".join(p["id"] or p["title"] for p in overclaims))
     return 0
 
 
@@ -428,6 +434,9 @@ def cmd_score(args):
     med_idx = [j for j, g in enumerate(gt) if g["severity"] == "Medium"]
     fp = [produced[i] for i in sub_idx if i not in aligned_sub]
     fp_read = [produced[i] for i in read_idx if i not in aligned_read]
+    overclaims = [produced[i] for i in hm_idx
+                  if (produced[i].get("submission_advice") or "") == "submit"
+                  and not produced[i]["submitted"]]
 
     score = {
         "slug": slug,
@@ -452,6 +461,8 @@ def cmd_score(args):
         "poc_backed_coverage": (len(sub_idx) / len(read_idx)) if read_idx else None,
         "false_positives": len(fp),
         "false_positives_read_confirmed": len(fp_read),
+        "submit_overclaims": len(overclaims),
+        "submit_overclaim_ids": [p.get("id", "") for p in overclaims],
         "duplicates": sum(c - 1 for _, c in dups),
         "threshold": args.threshold,
         "judge_floor": args.judge_floor,
@@ -487,6 +498,7 @@ def cmd_score(args):
     lines.append(f"| Precision - read-confirmed | {pct(score['precision_read_confirmed'])} |")
     lines.append(f"| False positives (PoC-backed) | {score['false_positives']} |")
     lines.append(f"| False positives (read-confirmed) | {score['false_positives_read_confirmed']} |")
+    lines.append(f"| Submission overclaims (submit without PoC) | {score['submit_overclaims']} |")
     lines.append(f"| Duplicate submissions | {score['duplicates']} |")
     lines.append("")
 

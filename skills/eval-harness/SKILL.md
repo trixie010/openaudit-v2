@@ -86,6 +86,9 @@ Outputs, under `--workdir`:
 - **PoC-backed coverage** = produced PoC-backed H/M / produced read-confirmed H/M.
   Low coverage = the pipeline is producing plausible-but-unproven findings. Use it
   to separate discovery quality from verification throughput before tuning either.
+- **Submission overclaims** = H/M rows marked `submission_advice=submit` that are
+  not PoC-backed. This must be 0; any other value means the run is claiming a
+  submission-grade result without the required evidence.
 
 Matching is a deterministic TF-IDF shortlist (cosine over title+body vs
 title+summary+trigger). Each GT is matched by its best produced row; produced rows
