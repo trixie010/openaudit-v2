@@ -33,8 +33,11 @@ def main() -> None:
         for f in c.functions:
             if f.is_implemented and f.visibility in ("public", "external") and not f.name.startswith("_"):
                 try:
-                    file = f.source_mapping.filename_short
-                    line = f.source_mapping.lines[0]
+                    sm = f.source_mapping
+                    file = getattr(sm, "filename_short", None)
+                    if not file and getattr(sm, "filename", None) is not None:
+                        file = getattr(sm.filename, "short", None) or str(sm.filename)
+                    line = sm.lines[0]
                 except Exception:
                     file, line = "?", 0
                 mods = ",".join(m.name for m in f.modifiers)
