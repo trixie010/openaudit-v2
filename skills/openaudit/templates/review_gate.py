@@ -10,10 +10,12 @@ It does NOT replace the fresh reviewer subagent - it hands that agent receipts.
 Verdicts: ready | uncertain | high-risk | duplicate | known-issue.
 
 Precision guard (learned from C4 replays): generic ERC20 hygiene (SafeERC20 /
-ignored returns / fee-on-transfer / decimals), admin-config, and centralization
-(e.g. pause) claims are auto-held at `uncertain` unless they show an unprivileged
-impact path. Judges repeatedly reject these as QA even when README says such
-tokens are in scope.
+ignored returns / fee-on-transfer), admin-config, and centralization (e.g. pause)
+claims are auto-held at `uncertain` unless they show an unprivileged impact path.
+A confirmed candidate with a written/differential PoC overrides the keyword hold
+when its text names a concrete value-loss path. Decoding/scaling arithmetic bugs
+(e.g. `decimal1=0`) are not generic hygiene. Symptom-only claims ("silent return",
+"no revert", "returns zero") are held unless they name a victim and value loss.
 """
 import argparse
 import csv
@@ -207,7 +209,17 @@ def check_impact(c, ruleset):
 
 _GENERIC_HYGIENE = re.compile(
     r"safeerc20|unchecked.erc20|return value|returns? false|fee.on.transfer|"
-    r"rebasing|non.standard|decimals?\b|18\s*-\s*decimals|transfer\(\)|2300",
+    r"rebasing|non.standard|transfer\(\)|2300",
+    re.I,
+)
+_SYMPTOM_ONLY = re.compile(
+    r"\b(no|without)\s+(return|revert)|silent(ly)?\s+(exit|fail|return)|"
+    r"returns?\s+(a\s+)?zero|zero\s+default|left at (its )?zero",
+    re.I,
+)
+_VALUE_IMPACT = re.compile(
+    r"steal|theft|drain|insolven|loss of funds|funds? lost|overvalu|undervalu|"
+    r"mint(ed)? (unbacked|excess)|withdraw.*(more|excess)|swap.*(loss|profit)",
     re.I,
 )
 _CENTRAL = re.compile(
@@ -221,11 +233,15 @@ _UNPRIV = re.compile(
 )
 
 
-def check_quality(c):
-    hay = " ".join([
+def _quality_hay(c):
+    return " ".join([
         c.get("title", ""), c.get("summary", ""), c.get("trigger", ""),
         c.get("input_example", ""), c.get("vuln_type", ""),
     ])
+
+
+def check_quality(c, poc_backed=False):
+    hay = _quality_hay(c)
     reasons = []
     if _GENERIC_HYGIENE.search(hay):
         reasons.append(
@@ -234,6 +250,12 @@ def check_quality(c):
     elif _CENTRAL.search(hay) and not _UNPRIV.search(hay):
         reasons.append(
             "admin-config/centralization claim - needs an unprivileged impact path")
+    elif _SYMPTOM_ONLY.search(hay) and not _VALUE_IMPACT.search(hay):
+        reasons.append(
+            "symptom-only claim (silent return / missing revert / zero value) - "
+            "needs a concrete victim and value-loss path before it is submission-grade")
+    if reasons and poc_backed and (_UNPRIV.search(hay) or _VALUE_IMPACT.search(hay)):
+        return []
     return reasons
 
 
@@ -243,7 +265,7 @@ def is_poc_backed(status, poc_status):
     if poc.startswith("not") or poc in ("", "none", "no", "n/a", "pending", "suspected"):
         return False
     markers = ("executable", "differential", "written", "passing", "verified", "poc", "tested")
-    return any(m in poc for m in markers) or any(m in st for m in markers)
+    return any(m in poc for m in markers)
 
 
 _FORK_RE = re.compile(r"\bfork\b", re.I)
@@ -382,7 +404,8 @@ def main():
 
         ev_missing = check_evidence(c) + check_fork(c, args.require_fork)
         impact_ok, impact_reasons = check_impact(c, ruleset)
-        quality_reasons = check_quality(c)
+        poc_backed = is_poc_backed(c["status"], c.get("poc_status", ""))
+        quality_reasons = check_quality(c, poc_backed=poc_backed)
 
         if dup_refs:
             verdict = "duplicate"

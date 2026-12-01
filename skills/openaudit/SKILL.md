@@ -822,9 +822,12 @@ that need impact scoping first. Work it top-down in Step 6; do not re-discover t
   Fix or drop.
 - `uncertain` - sound candidate but not yet weaponized (no confirmed PoC). Return to Step 6.
   Also where the precision guard parks generic ERC20 hygiene (SafeERC20/ignored returns/
-  fee-on-transfer/decimals), admin-config, and centralization (e.g. pause) claims: these need an
+  fee-on-transfer), admin-config, and centralization (e.g. pause) claims: these need an
   unprivileged theft/insolvency path or they stay QA - judges reject them even when the README
-  says such tokens are in scope.
+  says such tokens are in scope. Decoding/scaling arithmetic bugs are not generic hygiene.
+  Symptom-only claims ("silent return", "no revert", "returns zero") stay uncertain unless they
+  name a concrete victim and value-loss path. A confirmed candidate with a PoC in `poc_status`
+  and an explicit value-loss path overrides the keyword hold.
 - `ready` - receipts complete and impact payable.
 
 **Gate rule:** ONLY `ready` findings may be promoted to submission grade or written as a `submit`
@@ -832,8 +835,10 @@ row. Never leave `submission_advice=submit` on a `confirmed-read` row; use `poc-
 review gate is `ready`. `evalctl.py` reports this mismatch as a submission overclaim and expects 0.
 `uncertain` goes back to Step 6 for a PoC; `duplicate`/`known-issue` are dropped; `high-risk`
 is fixed or dropped. The script is deterministic *evidence*, not the final word - a fresh reviewer
-subagent re-checks every `uncertain`/`high-risk` and may upgrade only with NEW receipts (never by
-opinion, never by another agent's say-so). Re-run the gate after fixes; it is idempotent.
+subagent re-checks every `ready`/`uncertain`/`high-risk` and may upgrade only with NEW receipts
+(never by opinion, never by another agent's say-so). A deterministic `ready` is a routing decision,
+not permission to submit without that review. Re-run the gate after fixes; it is idempotent.
+Gate changes must keep `python -m unittest discover -s skills/openaudit/tests -v` green.
 
 ### Step 7.6: Record the decision in institutional memory
 
