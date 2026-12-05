@@ -31,3 +31,6 @@ Rules:
    `dup-of:<id>`, never re-promoted.
 7. Category B launch order: `disclosed-findings-corpus` runs FIRST. Later Category B agents must
    not read its report, candidates, or hint ledger during Step 5; it joins at Step 5.5.
+8. Every candidate row carries a `harm` statement: WHO loses WHAT (specific user class + fund or
+   liveness consequence). "State is corrupted" / "the guard is missing" is machinery, not harm;
+   a mechanism-only row is not CONFIRMED.

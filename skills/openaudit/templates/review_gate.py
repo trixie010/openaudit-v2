@@ -16,6 +16,11 @@ A confirmed candidate with a written/differential PoC overrides the keyword hold
 when its text names a concrete value-loss path. Decoding/scaling arithmetic bugs
 (e.g. `decimal1=0`) are not generic hygiene. Symptom-only claims ("silent return",
 "no revert", "returns zero") are held unless they name a victim and value loss.
+
+A confirmed + PoC-backed candidate must also state the harm as WHO loses WHAT;
+mechanism-only statements do not count. Known-issue matches require a mechanism
+anchor (function/contract/root-cause token), not topic similarity alone. A
+persistent core-lifecycle DoS is not parked by the generic-hygiene guards.
 """
 import argparse
 import csv
@@ -106,6 +111,7 @@ def load_candidates(path):
             "sev_claim": r.get("severity_claim", ""),
             "sev": norm_sev(r.get("referee_severity") or r.get("severity_claim", "")),
             "summary": r.get("summary", ""),
+            "harm": (r.get("harm") or "").strip(),
             "file": r.get("file", ""),
             "line": r.get("line", ""),
             "vuln_type": r.get("vulnerability_type", ""),
@@ -119,7 +125,8 @@ def load_candidates(path):
             "poc_status": (r.get("poc_status") or "").strip(),
             "program_minimum": r.get("program_minimum", ""),
             "text": " ".join(filter(None, [
-                title, r.get("summary", ""), r.get("vulnerability_type", ""),
+                title, r.get("summary", ""), r.get("harm", ""),
+                r.get("vulnerability_type", ""),
                 r.get("trigger_flow", ""), Path(r.get("file") or "").name])),
         })
     return out
@@ -204,6 +211,14 @@ def check_impact(c, ruleset):
                 reasons.append(f"domain {pat} accepts ONLY Critical; claim={c['sev']}")
     if c["sev"] in ("Low", "Info") and re.search(r"Low/Info\s*:\s*out of scope", ruleset, re.I):
         reasons.append("Low/Info declared out of scope by the program")
+    only_critical = re.search(
+        r"^\s*only\s+critical\b(?![^\n]*\b(?:high|medium|low|info)\b)|"
+        r"critical\s+only\b(?![^\n]*\b(?:high|medium|low|info)\b)|"
+        r"(?:accepted|accepted severit(?:y|ies)|in[- ]scope|payout|severit(?:y|ies))"
+        r"\s*[:=-]\s*critical\s+only\b",
+        ruleset, re.I | re.M)
+    if only_critical and c["sev"] != "Critical":
+        reasons.append(f"program accepts only Critical findings; claim={c['sev']}")
     return (not reasons), reasons
 
 
@@ -231,13 +246,100 @@ _UNPRIV = re.compile(
     r"steal|theft|drain|insolven|anyone can|permissionless|unprivileged|any user",
     re.I,
 )
+_PERSISTENT = re.compile(
+    r"permanent\w*|persistent\w*|repeated\w*|brick\w*|halt\w*|freez\w*|"
+    r"lock\w*|stuck|unusable|indefinite\w*",
+    re.I,
+)
+_CORE_LIFECYCLE = re.compile(
+    r"withdraw\w*|redeem\w*|liquidat\w*|settle\w*|repay\w*|unstak\w*|"
+    r"auction\w*|claim\w*|borrow\w*|deposit\w*|swap\w*|mint\w*|burn\w*|payout\w*",
+    re.I,
+)
+_VICTIM = re.compile(
+    r"\b(users?|lps?|liquidity providers?|depositors?|borrowers?|stakers?|"
+    r"holders?|claimants?|lenders?|investors?|participants?|victims?|protocol|"
+    r"vault|pool|market|treasury|dao|shareholders?)\b",
+    re.I,
+)
+_CONSEQUENCE = re.compile(
+    r"\b(lose[s]?|lost|loss|stolen|steals?|theft|drains?|drained|insolven\w*|"
+    r"undercollateral\w*|freez\w*|frozen|lock\w*|brick\w*|halt\w*|revert\w*|"
+    r"deprived|overpay\w*|underpay\w*|extract\w*|withdraw\w*\s+more|"
+    r"less than|worth less|value loss|funds?\s+(?:are\s+|is\s+)?(?:lost|at risk)|"
+    r"unable\s+to\s+(?:withdraw|redeem|repay|unstake|claim|transfer)|"
+    r"cannot\s+(?:withdraw|redeem|repay|unstake|claim|transfer))\b",
+    re.I,
+)
+_ANCHOR_STOP = STOP | {
+    "function", "functions", "contract", "contracts", "vault", "pool", "market",
+    "token", "tokens", "user", "users", "fund", "funds", "amount", "amounts",
+    "value", "values", "state", "logic", "issue", "issues", "bug", "bugs",
+    "attack", "exploit", "missing", "unchecked", "wrong", "incorrect", "silent",
+    "return", "returns", "zero", "default", "owner", "admin", "external",
+    "internal", "public", "private", "input", "output", "check", "checks",
+    "call", "calls", "claim", "claims", "wrongly", "fails", "failure",
+}
 
 
 def _quality_hay(c):
     return " ".join([
-        c.get("title", ""), c.get("summary", ""), c.get("trigger", ""),
-        c.get("input_example", ""), c.get("vuln_type", ""),
+        c.get("title", ""), c.get("summary", ""), c.get("harm", ""),
+        c.get("trigger", ""), c.get("input_example", ""), c.get("vuln_type", ""),
     ])
+
+
+def is_dos_exception(c):
+    """Persistent core-lifecycle DoS survives the generic-hygiene holds.
+
+    Krait's exception: an unprivileged, low-cost DoS that permanently or
+    repeatedly bricks a core lifecycle path is at least Medium, not generic QA.
+    """
+    hay = _quality_hay(c)
+    if not (_PERSISTENT.search(hay) and _CORE_LIFECYCLE.search(hay)):
+        return False
+    if _CENTRAL.search(hay) and not _UNPRIV.search(hay):
+        return False
+    return True
+
+
+def check_harm(c):
+    """Require a WHO-loses-WHAT statement for confirmed, PoC-backed findings."""
+    harm = (c.get("harm") or "").strip()
+    if not harm:
+        return ["harm statement (WHO loses WHAT; name the affected user class and consequence)"]
+    if _VICTIM.search(harm) and _CONSEQUENCE.search(harm):
+        return []
+    return [
+        "harm is mechanism-only (name the affected user class and the fund/liveness "
+        "consequence, not just the broken machinery)"
+    ]
+
+
+def mechanism_anchors(c):
+    """Function/contract/root-cause tokens that make a known-issue match precise."""
+    text = " ".join([
+        c.get("title", ""), c.get("summary", ""), c.get("trigger", ""),
+        c.get("input_example", ""), c.get("vuln_type", ""), c.get("file", ""),
+    ])
+    anchors = set()
+    for m in re.finditer(r"([A-Za-z_]\w{3,})\s*\(", text):
+        anchors.add(m.group(1).lower())
+    stem = Path(c.get("file") or "").stem
+    if stem:
+        anchors.add(stem.lower())
+    for tok in re.split(r"[^A-Za-z0-9_]+", c.get("vuln_type") or ""):
+        if len(tok) >= 4:
+            anchors.add(tok.lower())
+    return {a for a in anchors if len(a) >= 4 and a not in _ANCHOR_STOP}
+
+
+def mechanism_match(c, known_text):
+    anchors = mechanism_anchors(c)
+    if not anchors:
+        return False
+    low = (known_text or "").lower()
+    return any(a in low for a in anchors)
 
 
 def check_quality(c, poc_backed=False):
@@ -254,6 +356,8 @@ def check_quality(c, poc_backed=False):
         reasons.append(
             "symptom-only claim (silent return / missing revert / zero value) - "
             "needs a concrete victim and value-loss path before it is submission-grade")
+    if reasons and is_dos_exception(c):
+        return []
     if reasons and poc_backed and (_UNPRIV.search(hay) or _VALUE_IMPACT.search(hay)):
         return []
     return reasons
@@ -290,6 +394,8 @@ def check_evidence(c):
     poc_backed = is_poc_backed(c["status"], (c["row"].get("poc_status") or ""))
     if not (confirmed and poc_backed):
         missing.append("confirmed + PoC-backed (status=confirmed-* and poc_status=written/passing/executable)")
+    else:
+        missing.extend(check_harm(c))
     return missing
 
 
@@ -380,11 +486,16 @@ def main():
             dup_refs.append(f"intra-run duplicate of {cands[j]['id']} (sim {s:.2f})")
 
         known_refs = []
+        known_soft = []
         if n_k and vecs:
             best_k = max(range(n_k), key=lambda j: cos(vecs[i], vecs[n_c + n_s + j]))
             sk = cos(vecs[i], vecs[n_c + n_s + best_k])
             if sk >= args.known_threshold:
-                known_refs.append(f"known issue {known[best_k]['id'] or '?'} (sim {sk:.2f})")
+                ref = f"known issue {known[best_k]['id'] or '?'} (sim {sk:.2f})"
+                if mechanism_match(c, known[best_k]["text"]):
+                    known_refs.append(ref)
+                else:
+                    known_soft.append(ref + " [topic-only; no mechanism anchor]")
 
         if _MEM is not None and args.memory_db:
             try:
@@ -406,6 +517,7 @@ def main():
         impact_ok, impact_reasons = check_impact(c, ruleset)
         poc_backed = is_poc_backed(c["status"], c.get("poc_status", ""))
         quality_reasons = check_quality(c, poc_backed=poc_backed)
+        dos_exception = is_dos_exception(c)
 
         if dup_refs:
             verdict = "duplicate"
@@ -419,6 +531,12 @@ def main():
             verdict = "high-risk"
             reasons += impact_reasons
             fixes.append("re-map to a payable impact class or drop")
+        elif known_soft:
+            verdict = "uncertain"
+            reasons += known_soft
+            fixes.append(
+                "compare entry point + root cause + impact; topic similarity alone is not a "
+                "known-issue match")
         elif quality_reasons:
             verdict = "uncertain"
             reasons += quality_reasons
@@ -443,6 +561,8 @@ def main():
             "status": c["status"], "tracking": c["tracking"],
             "advice": c["advice"], "poc_status": c["poc_status"],
             "dup_signature": c["dup_signature"], "summary": c["summary"],
+            "harm": c.get("harm", ""), "known_soft": known_soft,
+            "dos_exception": dos_exception,
         })
 
     with (out_dir / "review.jsonl").open("w", encoding="utf-8") as fh:

@@ -266,6 +266,60 @@ that can leave without the matching total update.
 
 Write `{output_dir}/accounting-first.md` with one row per path and the invariant it can break.
 
+### Pipeline 8.7: State-inconsistency pass (optional, high leverage)
+Adapted from Krait's state-auditor methodology (credit ZealynxSecurity/krait, which in turn
+credits PlamenTSV/plamen, MIT). Pipeline 8.6 asks "can value leave without a matching total
+update?"; this pass asks the complementary structural question: "which operation updates one
+side of a coupled state pair without the other?" - including desync that is invisible within a
+single function and only appears across parallel paths or partial operations. Run it whenever
+the target tracks coupled accounting state (vault, AMM, lending, perps, staking, bridge,
+escrow) after `accounting-first` and the KB graph exist; it is the angle line-by-line review
+and the accounting pass most often miss.
+
+1. **Coupled-state dependency map.** For every storage variable, answer "what other state MUST
+   change when this one changes?". Record the pair and its invariant, e.g.
+   `shares[user] <-> totalShares` (`sum(shares) == totalShares`),
+   `collateral <-> debt` (health factor from both), `stake <-> rewardDebt`,
+   `position.size <-> accumulatedFunding`, `lpBalance <-> rewardCheckpoint`.
+2. **Mutation matrix.** For each state variable, enumerate EVERY write path: direct
+   increment/decrement, `delete`, implicit writes via internal calls, batch loops, callbacks and
+   hooks, initialize/migrate/admin overrides. Mark uncertain mutation points `???` - those are
+   primary targets, not "probably fine".
+3. **Desync cross-check.** For every write to one side, verify the counterpart is updated or the
+   invariant is provably preserved. Check five shapes: full removal (are ALL coupled fields
+   reset, or does orphaned state remain?), partial reduction (are coupled values reduced
+   proportionally, or do they reflect the old full amount?), increase, transfer/migration
+   (does ALL coupled state move, not just the primary value?), and batch operations
+   (is coupling maintained per iteration?).
+4. **Ordering window.** Within a function, track the order of writes to each side. A pair that
+   is inconsistent between two writes is a reentrancy/observation window even when the function
+   ends consistent; note any external call that falls inside it.
+5. **Parallel-path diff.** Compare functions that do the same job on the same state:
+   `deposit` vs `mint`, `withdraw` vs `redeem`, `withdraw` vs `liquidate`,
+   `transfer` vs `transferFrom`, normal vs emergency/admin path. A write present on one path
+   and missing on its sibling is a finding - diff them line by line and ask "which coupled write
+   from the main path is missing here?".
+6. **Multi-step journey.** Simulate `deposit -> partial withdraw -> claim`,
+   `borrow -> partial repay -> borrow more -> liquidate`,
+   `stake -> delegate -> undelegate -> claim`, `open -> modify -> close`. After each step ask:
+   if a function reads BOTH sides of the pair now, does it get consistent values?
+7. **Masking code is a red flag, not a safety net.** Flag ternaries/clamps that silence an
+   underflow (`x > y ? x - y : 0`), `try/catch` around an operation that "should never revert",
+   early returns on zero, `Math.min(calculated, available)`, and checked arithmetic that only
+   converts a corruption into a revert. For each, state which invariant is actually broken
+   underneath and whether the masked condition can be reached with value/liveness loss.
+8. **Cross-feed, blind-safe.** Cross-reference Category A static output and the KB graphs
+   (`cs_state` slot writers, `dependency-map.md`) for writes the source read missed. Do NOT read
+   other Category B reports or candidates during Step 5 - that cross-feed happens at Step 5.5.
+
+Write `{output_dir}/state-inconsistency.md` with the dependency map, the mutation matrix, and
+one row per desync candidate in the canonical schema (`source_pipeline=state-inconsistency`):
+coupled pair, invariant, breaking operation + `file:line`, concrete trigger sequence, downstream
+consequence, and any masking code. A proven desync is a candidate by default - do not kill it
+because a full drain is not yet demonstrated, and do not mark it CONFIRMED without a WHO-loses-
+WHAT `harm` statement. Severity follows the program impact table; a desync with no value or
+liveness consequence stays a LEAD in the drop log, never a silent deletion.
+
 ### Pipeline 9: Trail of Bits Skills (AI + tools)
 - **Repo**: `deps/trailofbits-skills/`
 - **Type**: Category A+B — mixed
@@ -343,7 +397,7 @@ Write `{output_dir}/accounting-first.md` with one row per path and the invariant
 ### Pipeline 12: Referee (Step 5.5 - runs AFTER each pipeline batch)
 - **Type**: fresh adversarial agent per batch; refutation-only mandate
 - **Jobs**: re-litigate every "Dropped candidates" entry (return candidates whose blocking citation
-  fails); apply FP-PREVENTION patterns FP-1..FP-7 before accepting any dismissal; verdict every
+  fails); apply FP-PREVENTION patterns FP-1..FP-10 before accepting any dismissal; verdict every
   candidate CONFIRMED/BLOCKED/LEAD (LEADs become Category C properties); diff coverage matrices
   against kb/functions.csv and re-queue unaccounted functions; escalation rule: cross-category
   disagreement keeps the higher severity until a PoC settles it. ALSO audits the kb/kritt.md

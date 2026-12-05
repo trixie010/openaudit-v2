@@ -317,7 +317,12 @@ set-membership (approve/disapprove, allow/deny, add/remove must reject the oppos
 and be idempotent). They are cheap and repeatedly produce contest findings that coding-only
 review misses. Accounting-heavy targets (vault, AMM, lending, staking, bridge,
 escrow) should also run Pipeline 8.6's accounting-first money-map pass and write
-`out/{slug}/reports/accounting-first.md`.
+`out/{slug}/reports/accounting-first.md`, plus Pipeline 8.7's state-inconsistency pass
+(coupled-state map, mutation matrix, parallel-path diff, masking-code detection) and write
+`out/{slug}/reports/state-inconsistency.md`. 8.6 asks whether value can leave without a matching
+total update; 8.7 asks whether any operation updates one side of a coupled pair without the
+other. A proven desync is a candidate by default - missing a demonstrated drain is uncertainty,
+not grounds for deletion.
 
 **RACE MODE (bounties/contests, 2 concurrent hunters)**: when first-report speed matters, run
 the corpus pipeline first, not the whole roster. Two is a CONCURRENCY cap (host/API), not a cap
@@ -567,7 +572,7 @@ agent is registered in task-registry.json like any other subagent.
 
 The shared candidate queue uses the canonical finding schema (open-kritt `workflows.vulnerabilities`
 field set + our referee columns), see `templates/candidates.sample.csv`: id, source_pipeline,
-severity_claim, vulnerability_type, file, line, summary, malicious_actor, trigger_flow,
+severity_claim, vulnerability_type, file, line, summary, harm, malicious_actor, trigger_flow,
 malicious_input_example, exploitable, status, tracking, dup_signature, program_minimum,
 evidence_boundary, submission_advice, dup_risk, poc_status, referee_verdict.
 **Verdict↔ladder mapping** (one vocabulary, not two): referee `CONFIRMED` = any `confirmed-*`
@@ -622,8 +627,20 @@ the finding agents) per finding batch whose only job is refutation:
 2. Verdict each candidate: CONFIRMED (runnable artifact proves impact) / BLOCKED (referee cites
    the line that prevents it) / LEAD (not yet disproven, fuzzable property written from it ->
    feeds Category C).
+2b. IMPACT PREMISE: for every CONFIRMED candidate require one sentence naming WHO loses WHAT -
+   a specific user class plus a fund/liveness consequence. "State is corrupted", "the function
+   is callable", and "a guard is missing" are machinery, not harm. A mechanism-only candidate is
+   not CONFIRMED; keep it as LEAD/uncertain and re-queue for evidence. Never silently drop it.
 3. Apply the FP-prevention checklist (recon-magic pattern library FP-1..FP-7, e.g. role-rotation
-   history tracking, residual-fee-share guards) before accepting any "not exploitable because X" argument.
+   history tracking, residual-fee-share guards; plus FP-8..FP-10 below) before accepting any
+   "not exploitable because X" argument:
+   - FP-8 view/pure confusion: a view function cannot mutate state; only off-chain reads are affected.
+   - FP-9 test/script/interface-only: not production code - discard under the scope rules.
+   - FP-10 documented design: comments/docs/NatSpec explicitly describe the behavior as intended;
+     treat as QA, not a fund-loss finding (keep docs-vs-code contradictions separate).
+   - FP-7 cast exception: explicit casts (`uint128(x)`, `int256(x)`) do NOT revert under Solidity
+     0.8+ checked arithmetic - they truncate. Do not dismiss a cast/truncation finding as
+     "0.8 is safe" without checking the target width.
 4. Coverage audit: diff each pipeline's coverage matrix against kb/functions.csv **rows where
    in_scope=true** (out-of-scope functions are context, never duties); any in-scope manifest
    function lacking a row is re-queued to a fresh agent (this closes the skimming gap).
@@ -805,8 +822,9 @@ evidence about the deployed contract.
 It cross-checks every candidate against the submitted-findings handoff, prior audits, the
 disclosed corpus (protocol-scoped dedup), intra-run siblings, the institutional-memory store
 (past dismissals/known/duplicates), the program known-issues list, the impact ruleset
-(payability; domain-only-Critical; Low/Info out-of-scope), and evidence completeness
-(file:line, trigger path, `status=confirmed-*` AND a PoC marker in `poc_status` -
+(payability; only-Critical programs; domain-only-Critical; Low/Info out-of-scope), and evidence
+completeness (file:line, trigger path, a WHO-loses-WHAT `harm` statement,
+`status=confirmed-*` AND a PoC marker in `poc_status` -
 written/passing/executable/differential; `confirmed-read` is NOT submission-grade). It writes
 `out/{slug}/review/review.md` + `review.jsonl`, one verdict per candidate, and
 `out/{slug}/review/poc_queue.json` for the confirmed candidates that already have impact/evidence
@@ -817,7 +835,8 @@ that need impact scoping first. Work it top-down in Step 6; do not re-discover t
   past institutional-memory `duplicate`/`accepted` entry. Drop, or reframe ONLY if the root cause
   genuinely differs (cite the differing mechanism).
 - `known-issue` - maps to the project's published known issues or a past memory `dismissed`/`known`
-  entry. Do not submit.
+  entry. Require a mechanism match (same entry point + root cause + impact), not topic similarity;
+  a topic-only match is `uncertain`, not `known-issue`. Do not submit.
 - `high-risk` - missing receipts, or the claimed impact is not payable under the program's table.
   Fix or drop.
 - `uncertain` - sound candidate but not yet weaponized (no confirmed PoC). Return to Step 6.

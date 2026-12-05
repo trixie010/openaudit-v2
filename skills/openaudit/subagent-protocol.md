@@ -57,6 +57,8 @@ never re-paying for lost work.
   (a `submit` candidates.csv row or a `referee_verdict` flip), check it against the handoff. On a
   match, set `dup_signature` to the matched id, log `dup-of:<id>` in
   `out/{slug}/reports/{pipeline}-kritt-deviations.md`, and DO NOT promote.
+- **Harm before promotion:** a confirmed/PoC-backed row must carry a WHO-loses-WHAT `harm`
+  statement (specific user class + fund/liveness consequence). Mechanism-only text stays LEAD.
 - **Tier M disagreement = deviation, not edit:** later pipelines never modify `kb/kritt.md`; a
   disagreement is appended to `out/{slug}/reports/{pipeline}-kritt-deviations.md`.
 - **Blind-discovery guard:** only operator-SUBMITTED findings, known issues, and prior audits are

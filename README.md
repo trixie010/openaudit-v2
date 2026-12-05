@@ -46,8 +46,8 @@ To run: open a session in this repo with the openaudit skill loaded and say
 3. CATEGORY A static         -> slither detectors + semgrep + wake (uvx) [+ aderyn]
 4. CATEGORY B AI pipelines   -> pashov, kadenzipfel, forefy, quillai, auditmos, trailofbits,
                                  archethect, cyfrin, disclosed-findings-corpus - ONE agent at a
-                                 time; also run cross-cutting 8.5 and accounting-first 8.6 for
-                                 accounting-heavy targets; anti-bias rules; drop-log;
+                                 time; also run cross-cutting 8.5, accounting-first 8.6 and
+                                 state-inconsistency 8.7 for accounting-heavy targets; anti-bias rules; drop-log;
                                  coverage matrix (every function in functions.csv) AND kritt
                                  ledger (tier M cleared once, tier S answered per pipeline;
                                  role-gate refutations must clear the 3-part bypass sub-check);

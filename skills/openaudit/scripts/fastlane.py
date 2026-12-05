@@ -42,9 +42,10 @@ LEDGER_FIELDS = [
 POC_MARKERS = ("executable", "differential", "written", "passing", "verified", "poc", "tested")
 CANDIDATE_FIELDS = [
     "id", "source_pipeline", "severity_claim", "vulnerability_type", "file", "line",
-    "summary", "malicious_actor", "trigger_flow", "malicious_input_example", "exploitable",
-    "status", "tracking", "dup_signature", "program_minimum", "evidence_boundary",
-    "submission_advice", "dup_risk", "poc_status", "referee_verdict", "corpus_context",
+    "summary", "harm", "malicious_actor", "trigger_flow", "malicious_input_example",
+    "exploitable", "status", "tracking", "dup_signature", "program_minimum",
+    "evidence_boundary", "submission_advice", "dup_risk", "poc_status",
+    "referee_verdict", "corpus_context",
 ]
 LEDGER_STATUSES = ("claimed", "verifying", "poc-ready", "reported", "submitted", "duplicate", "blocked")
 
