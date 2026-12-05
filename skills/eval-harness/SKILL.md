@@ -62,8 +62,36 @@ Outputs, under `--workdir`:
 | `target/` | blind source tree (git clone at HEAD) |
 | `produced.jsonl` | normalized produced findings |
 | `score.json` | machine-readable metrics |
+| `baseline.json` | pinned score to regress against (from `evalctl.py baseline`) |
 | `scorecard.md` | human scorecard (missed GT, FPs, duplicates) |
 | `BLIND_BRIEF.md` | scope + rules handed to the audit run |
+
+## Regression gate (run before AND after every pipeline change)
+
+The scorer is only useful if a change cannot silently trade recall for precision. Pin a run you
+have inspected, then make every subsequent change prove itself against that baseline:
+
+```bash
+# Pin the current scored run (do this only after reading scorecard.md)
+python scripts/evalctl.py baseline 2024-07-reserve \
+  --workdir ~/openaudit/eval-runs/2024-07-reserve --note "pre-krait-ports"
+
+# ...change prompts/gate, re-run the SAME contest blind, parse + score...
+
+# Nonzero exit on: any new false positive, >2pp recall drop, any new submit overclaim
+python scripts/evalctl.py regress 2024-07-reserve \
+  --workdir ~/openaudit/eval-runs/2024-07-reserve
+```
+
+Rules:
+- **Never baseline a run you have not reviewed.** A bad run pinned as "good" turns the gate into
+  a ratchet toward the wrong behavior.
+- **Re-run the same contest and a held-out contest.** The same-contest replay proves nothing
+  regressed; the held-out contest proves the change generalizes. Do not tune on one and call it
+  a result.
+- **New false positive = hard fail**, not a tradeoff. A recall gain bought with FPs is not a gain
+  under C4/Sherlock duplicate and validity rules.
+- `duplicates` increases are a warning today; treat them as blocking once the roster settles.
 
 ## Metrics (how to read the scorecard)
 

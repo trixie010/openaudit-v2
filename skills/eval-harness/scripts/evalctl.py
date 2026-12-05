@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 from collections import Counter
+from datetime import datetime
 from pathlib import Path
 
 ORG = "code-423n4"
@@ -564,6 +565,128 @@ def cmd_score(args):
     return 0
 
 
+def _git_head():
+    try:
+        r = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"],
+            cwd=Path(__file__).resolve().parents[3],
+            capture_output=True, text=True, timeout=5)
+        return r.stdout.strip() or None
+    except Exception:
+        return None
+
+
+def cmd_baseline(args):
+    wd = workdir_for(args)
+    src = wd / "score.json"
+    if not src.exists():
+        log("[baseline] no score.json (run score first)")
+        return 1
+    data = json.loads(src.read_text(encoding="utf-8"))
+    data["_baseline"] = {
+        "saved_ts": datetime.now().isoformat(timespec="seconds"),
+        "commit": _git_head(),
+        "note": args.note or "",
+    }
+    dst = Path(args.out) if args.out else wd / "baseline.json"
+    dst.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    log(f"[baseline] saved {src} -> {dst}")
+    return 0
+
+
+def cmd_regress(args):
+    wd = workdir_for(args)
+    cur_p = wd / "score.json"
+    base_p = Path(args.baseline) if args.baseline else wd / "baseline.json"
+    if not cur_p.exists():
+        log("[regress] no score.json (run score first)")
+        return 1
+    if not base_p.exists():
+        log(f"[regress] baseline {base_p} missing (run baseline first)")
+        return 1
+    cur = json.loads(cur_p.read_text(encoding="utf-8"))
+    base = json.loads(base_p.read_text(encoding="utf-8"))
+
+    def num(d, key):
+        v = d.get(key)
+        return 0 if v is None else v
+
+    fails = []
+    warns = []
+
+    # Any new false positive is an automatic regression (Krait shadow:regress rule).
+    for key, label in (
+        ("false_positives", "false positives (PoC-backed)"),
+        ("false_positives_read_confirmed", "false positives (read-confirmed)"),
+    ):
+        b, c = num(base, key), num(cur, key)
+        if c > b:
+            fails.append(f"{label}: {b} -> {c} (+{c - b})")
+
+    # Recall must not drop by more than the allowed margin (default 2pp).
+    for key in ("recall_all", "recall_confirmed", "recall_high"):
+        b, c = base.get(key), cur.get(key)
+        if b is None or c is None:
+            continue
+        drop = b - c
+        if drop > args.max_recall_drop:
+            fails.append(
+                f"{key}: {b*100:.1f}% -> {c*100:.1f}% (-{drop*100:.1f}pp, "
+                f"limit {args.max_recall_drop*100:.1f}pp)")
+
+    # Submission-grade discipline must not slip.
+    b, c = num(base, "submit_overclaims"), num(cur, "submit_overclaims")
+    if c > b:
+        fails.append(f"submit overclaims: {b} -> {c} (+{c - b})")
+    b, c = num(base, "duplicates"), num(cur, "duplicates")
+    if c > b:
+        warns.append(f"duplicates: {b} -> {c} (+{c - b})")
+
+    def fmt(key, d):
+        v = d.get(key)
+        if v is None:
+            return "n/a"
+        if key.startswith(("recall", "precision", "poc_backed")):
+            return f"{v*100:.1f}%"
+        return str(v)
+
+    rows = [
+        ("recall_all", "Recall - all"),
+        ("recall_confirmed", "Recall - PoC-backed"),
+        ("recall_high", "Recall - High"),
+        ("false_positives", "False positives (PoC-backed)"),
+        ("false_positives_read_confirmed", "False positives (read-confirmed)"),
+        ("precision_submitted", "Precision - PoC-backed"),
+        ("submit_overclaims", "Submission overclaims"),
+        ("duplicates", "Duplicates"),
+    ]
+    print(f"# Eval regression - {cur.get('slug') or args.slug}")
+    print()
+    print("| Metric | Baseline | Current | Delta |")
+    print("|---|---|---|---|")
+    for key, label in rows:
+        bv, cv = base.get(key), cur.get(key)
+        if isinstance(bv, float) and isinstance(cv, float):
+            delta = f"{(cv - bv)*100:+.1f}pp"
+        elif isinstance(bv, (int, float)) and isinstance(cv, (int, float)):
+            delta = f"{cv - bv:+g}"
+        else:
+            delta = "n/a"
+        print(f"| {label} | {fmt(key, base)} | {fmt(key, cur)} | {delta} |")
+    print()
+    if warns:
+        for w in warns:
+            print(f"WARN: {w}")
+        print()
+    if fails:
+        for f in fails:
+            print(f"FAIL: {f}")
+        print(f"\nREGRESSION: {len(fails)} blocking change(s) vs {base_p}")
+        return 1
+    print(f"OK: no blocking regression vs {base_p}")
+    return 0
+
+
 def cmd_blind(args):
     slug = slug_base(args.slug)
     wd = workdir_for(args)
@@ -625,6 +748,21 @@ def main():
     b.add_argument("slug")
     b.add_argument("--workdir")
     b.set_defaults(func=cmd_blind)
+
+    bl = sub.add_parser("baseline", help="pin the current score.json as the regression baseline")
+    bl.add_argument("slug")
+    bl.add_argument("--workdir")
+    bl.add_argument("--out", help="baseline path (default: <workdir>/baseline.json)")
+    bl.add_argument("--note", help="what changed since the last baseline")
+    bl.set_defaults(func=cmd_baseline)
+
+    rg = sub.add_parser("regress", help="fail on new false positives or a recall drop vs baseline")
+    rg.add_argument("slug")
+    rg.add_argument("--workdir")
+    rg.add_argument("--baseline", help="baseline path (default: <workdir>/baseline.json)")
+    rg.add_argument("--max-recall-drop", type=float, default=0.02,
+                    help="allowed recall drop as a fraction (default 0.02 = 2pp)")
+    rg.set_defaults(func=cmd_regress)
 
     args = ap.parse_args()
     sys.exit(args.func(args))
