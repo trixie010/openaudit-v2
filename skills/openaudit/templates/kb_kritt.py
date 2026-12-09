@@ -73,7 +73,7 @@ def main():
             fn_by_short.setdefault(n["label"].split(".")[-1], nid)
     canon_mods = {r["function"]: (r.get("modifiers") or "").lower() for r in canons}
     for r in canons:
-        fn_file[r["function"].split(".")[-1]] = r.get("file", "")
+        fn_file[r["function"]] = r.get("file", "")
 
     def is_guarded(fnspec):
         m = canon_mods.get(fnspec, "")
@@ -137,7 +137,7 @@ def main():
         if scope is None:
             return True
         cand = [group.split("::")[0], group.split(" ")[0]]
-        cand += [fn_file.get(f.split(".")[-1], "") for f in allfns]
+        cand += [fn_file.get(f, "") for f in allfns]
         return any(in_scope(p) for p in cand if p)
     for (mech, group), members in sorted(fam.items()):
         allfns = sorted({f for ms, _ in members for f in ms})
