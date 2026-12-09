@@ -336,7 +336,12 @@ escrow) should also run Pipeline 8.6's accounting-first money-map pass and write
 `out/{slug}/reports/state-inconsistency.md`. 8.6 asks whether value can leave without a matching
 total update; 8.7 asks whether any operation updates one side of a coupled pair without the
 other. A proven desync is a candidate by default - missing a demonstrated drain is uncertainty,
-not grounds for deletion.
+not grounds for deletion. Targets with a live economy (mint/forge/claim, pooled pot, bonding
+curve, staking rewards) should also run Pipeline 8.8's economic/game-theory pass in a
+fresh-context subagent that reads ONLY the in-scope source and `SCOPE.md` (no KB, reports, or
+candidates) and writes `out/{slug}/reports/economic-game-theory.md`; it answers WHO LOSES WHAT
+across the cross-contract value graph, which the per-file pipelines and the KB-primed passes
+systematically miss.
 
 **RACE MODE (bounties/contests, 2 concurrent hunters)**: when first-report speed matters, run
 the corpus pipeline first, not the whole roster. Two is a CONCURRENCY cap (host/API), not a cap

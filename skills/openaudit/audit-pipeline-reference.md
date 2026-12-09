@@ -320,6 +320,35 @@ because a full drain is not yet demonstrated, and do not mark it CONFIRMED witho
 WHAT `harm` statement. Severity follows the program impact table; a desync with no value or
 liveness consequence stays a LEAD in the drop log, never a silent deletion.
 
+### Pipeline 8.8: Economic / game-theory pass (optional, fresh-context)
+Run when the target has a native economy: mint/forge/claim, a pooled prize pot, a bonding
+curve, staking rewards, or any place where one user class's payout is another class's loss.
+This pass is deliberately run by a **fresh-context agent that reads only the in-scope source
+and `SCOPE.md`** - not the KB, not other reports, not candidates - so cross-contract value
+composition is not anchored by the file-by-file view. It complements 8.6 (accounting totals)
+and 8.7 (coupled state) by asking who is economically harmed, not just which write is missing.
+
+1. **Money map.** Where does ETH/token value enter, accumulate, and leave? Name every payer
+   and every payee, including the protocol, owner, dev/DAO funds, and passive holders.
+2. **Incentive alignment.** For each actor (minter, forger, merger, nuker, trader, operator,
+   dev), state the rational strategy and whether it extracts value from another class. Look for
+   free options (mint only favorable draws, forge a child while keeping both parents, claim
+   from a shared pot then exit).
+3. **Formula stress.** Push every price/fee/share/multiplier/budget formula to its boundary
+   (0, 1, max, generation transition) with concrete numbers. Flag cliffs, runaway inflation,
+   stranded value, and first-mover/MEV advantage.
+4. **Cohort / bank-run model.** Two users entering at different times: can the early one exit
+   whole while the late one absorbs the loss? Is the pot negative-sum once fees and the dev cut
+   are counted?
+5. **Severity translation.** Every hypothesis must end in WHO LOSES WHAT (specific user class +
+   funds/liveness) and map to the program impact table; otherwise it is a design note, not a
+   finding.
+
+Write `{output_dir}/economic-game-theory.md` with ranked hypotheses (id, mechanism,
+`file:line`, numbered path, numeric example, harm, impact class, cheapest falsifying test) and
+a dropped/not-economic list. Feed the rows into the Step 5.5 referee like any other pipeline;
+do not let this pass read the referee's other inputs first.
+
 ### Pipeline 9: Trail of Bits Skills (AI + tools)
 - **Repo**: `deps/trailofbits-skills/`
 - **Type**: Category A+B — mixed
