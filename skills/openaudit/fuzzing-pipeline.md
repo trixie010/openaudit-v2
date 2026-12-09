@@ -92,7 +92,7 @@ with `templates/target-functions.sample.json` and `templates/candidates.sample.c
    -> only then append to candidates.csv with poc_status=skeleton. The Step 5.5 referee owns
    promotion from there - and the composed ranker (`templates/impact-ranker.md` + program table)
    applies to fuzz candidates exactly as to AI findings. Fuzz violations are also tier-S
-   answers: a kritt.md row flipped to ANSWERED citing a violation is the strongest evidence kind;
+   answers: a kritt-answer shard verdict ANSWERED citing a violation is the strongest evidence kind;
    a raw fuzzer trace enters the evidence ladder only as `suspected` - `confirmed-executable`
    requires a real runner (converted-verified PoC) passing, never the trace alone
    the ledger knows.

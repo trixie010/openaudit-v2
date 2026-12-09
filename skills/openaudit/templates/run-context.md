@@ -26,9 +26,11 @@ Rules:
 5. Resume before work: if `PROGRESS` shows completed unit keys, continue from the first unfinished
    key - never restart from scratch after an API / network / process failure (see
    [../subagent-protocol.md](../subagent-protocol.md) §2).
-6. Incremental writes only: append each settled finding / kritt-row flip immediately, then update
-   `PROGRESS`. Before promoting a candidate, dedup it against `HANDOFF` - a dup is logged as
-   `dup-of:<id>`, never re-promoted.
+6. Incremental writes only: append each settled finding to your report and each kritt verdict to
+   your OWN `out/{slug}/kb/kritt-answers/{agent}.jsonl` immediately, then update `PROGRESS`.
+   Never edit `kb/kritt.md` (parent merge via `templates/kb_kritt_merge.py`) or a peer's shard.
+   Before promoting a candidate, dedup it against `HANDOFF` - a dup is logged as `dup-of:<id>`,
+   never re-promoted.
 7. Category B launch order: `disclosed-findings-corpus` runs FIRST. Later Category B agents must
    not read its report, candidates, or hint ledger during Step 5; it joins at Step 5.5.
 8. Every candidate row carries a `harm` statement: WHO loses WHAT (specific user class + fund or

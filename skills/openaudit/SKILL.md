@@ -234,13 +234,27 @@ how findings like in-scope-code-strands-into-excluded-module get caught), while 
 auto-stamps any residual out-of-scope row REFUTED with the SCOPE.md line - agents never burn
 effort or budget on excluded files. Do not regenerate these by LLM
 memory - the scripts are deterministic and their output is the anti-skim ground truth.
-ANSWERING RULE: tier M (mechanical) is cleared ONCE by the first answering agent, which updates
-kb/kritt.md in place; later pipelines READ the cleared rows and do NOT re-answer them - if they
-disagree they log a deviation ONLY to `out/{slug}/reports/{pipeline}-kritt-deviations.md` and
-never edit kritt.md. Tier S (semantic) is answered PER Category B pipeline: EVERY pipeline answers
-EVERY tier S row from its own angle (S rows ship trigger=AGENT-ASSIGN; each answering agent sets
-ATTACKER-DRIVEN / ROUTINE-OPERATION / BOTH). Tier S is NOT "one agent answers, the rest watch" -
-the clever questions are where findings live and different methodologies see different angles.
+ANSWERING RULE - SINGLE-WRITER LEDGER: `kb/kritt.md` is READ-ONLY for answering agents. Only the
+parent merges verdicts into it, via `templates/kb_kritt_merge.py`, after each fan-out batch and
+before Step 5.5. Every agent appends to its OWN answer shard
+`out/{slug}/kb/kritt-answers/{agent}.jsonl` (one JSON object per terminal verdict, append-only,
+stable `row_id` key); no two agents ever write the same shard and NO agent writes kritt.md. This
+kills the lost-update race that in-place flips create once more than one pipeline runs.
+- Tier M (mechanical): families are partitioned into DISJOINT bundles at spawn. In a sequential
+  batch a pipeline claims an unclaimed family atomically with
+  `kb/kritt-claims/{family-slug}.claim` (O_CREAT|O_EXCL) and answers only its claimed rows. The
+  merge takes the first terminal verdict per row; later pipelines READ the merged rows and do
+  NOT re-answer. A disagreement goes ONLY to
+  `out/{slug}/reports/{pipeline}-kritt-deviations.md` - never to kritt.md or another shard. The
+  parent breaks a stale claim whose owner is failed/dead in task-registry.json and records the
+  takeover; a family is never left claimed by a dead agent.
+- Tier S (semantic): EVERY Category B pipeline answers EVERY S row from its own angle, in its
+  OWN shard (`{agent}.jsonl` with the `pipeline` field set), each setting
+  ATTACKER-DRIVEN / ROUTINE-OPERATION / BOTH.
+  The merge keeps a per-pipeline matrix; an S row counts as finished only when every registered
+  pipeline has a terminal verdict for it (zero UNANSWERED). Tier S is NOT "one agent answers,
+  the rest watch" - the clever questions are where findings live and different methodologies
+  see different angles.
 
 AGENT-GENERATED (during the run, citing the mechanical artifacts):
 7. `function-docs.md` - one-paragraph intent summary per contract and per public/external function
@@ -458,7 +472,8 @@ before any analysis, run the §2 resume check - open
 `out/{protocol_slug}/reports/{skill_repo_name}.progress.json` and the report; if a unit key is
 already complete, do NOT redo it. Keep that progress file current
 (`{agent, started_ts, updated_ts, last_unit, units:[{key,status}], status}`) and APPEND each
-settled finding / kritt-row flip to disk the moment it is decided - never batch to the end.
+settled finding / kritt-row verdict the moment it is decided - findings to your report, verdicts
+to your own kritt-answer shard - never batch to the end.
 Stable unit keys (finding slug, kritt row-id) make resume idempotent: grep the key before
 re-adding. If the agent dies on an API error / network drop / process kill, relaunch with the §2
 resume directive and continue from the first unfinished key; write `## RESUME {ts} from {key}` at
@@ -471,11 +486,13 @@ the top of the next append. Completed work is NEVER re-derived.
 3. Systematically analyze the downloaded source code against those patterns
 4. Write findings to `out/{protocol_slug}/reports/{skill_repo_name}.md` - INCREMENTALLY, one
    finding at a time (append-only), updating the `.progress.json` checkpoint after each.
-5. Answer the kb/kritt.md ledger.
-   - TIER M (mechanical): rows only if still UNANSWERED. The first answering agent clears each
-     family ONCE and updates kritt.md in place; every later pipeline READS the cleared rows and
-     does NOT re-answer. A later pipeline that disagrees logs a deviation ONLY to
-     `out/{slug}/reports/{pipeline}-kritt-deviations.md` - it never edits or overwrites kritt.md.
+5. Answer the kb/kritt.md ledger - READ-ONLY; append your verdicts to your OWN shard
+   `out/{slug}/kb/kritt-answers/{agent}.jsonl` (append-only JSONL, one terminal verdict per
+   row_id; S rows set the `pipeline` field; never edit kritt.md or another agent's shard).
+   - TIER M (mechanical): answer only rows in your assigned/claimed family bundle (atomic claim:
+     `kb/kritt-claims/{family-slug}.claim`). The first terminal answer wins the parent's merge;
+     every later pipeline READS the merged rows and does NOT re-answer. A later disagreement logs
+     a deviation ONLY to `out/{slug}/reports/{pipeline}-kritt-deviations.md`.
    - TIER S (semantic): ALL of them, every pipeline, from your own angle - each S row ships
      trigger=AGENT-ASSIGN and you set ATTACKER-DRIVEN / ROUTINE-OPERATION / BOTH. S rows are
      answered PER Category B pipeline, never "one agent answers, the rest watch".
@@ -561,14 +578,17 @@ severity; Step 8 ordering uses it.
 **Answering fan-out** (open-kritt depth-chaining, credit Blockian/Kritt-ai): do NOT hand one
 agent the whole ledger. Spawn one answering agent per MECHANISM FAMILY (all slot-writer rows,
 all gate-bypass rows, ...), passing the family's rows as the fan-out units - mirror of their
-step output feeding the next depth - and have each agent emit per-row JSON objects:
+step output feeding the next depth - and have each agent APPEND per-row JSON objects to its own
+shard `out/{slug}/kb/kritt-answers/{agent}.jsonl` (line schema:
 `{row_id, status: ANSWERED|REFUTED|UNANSWERED, finding: <canonical schema below>,
-refutation: {blocking_line, bypass_check: {attacker_satisfiable, routine_holder, harms_when_authorized}}}`.
-Tier S rows additionally get one agent per Category B pipeline (their angles differ; S rows ship
-`trigger=AGENT-ASSIGN` - the answering agent must set ATTACKER-DRIVEN/ROUTINE-OPERATION/BOTH).
-**Fan-out is context hygiene, not concurrency:** on RAM/API-limited hosts run these agents
-SEQUENTIALLY (one at a time) - the point is a small clean context per family, and each answering
-agent is registered in task-registry.json like any other subagent.
+refutation: {blocking_line, bypass_check: {attacker_satisfiable, routine_holder, harms_when_authorized}}}`).
+The parent merges; agents never touch kritt.md or a peer's shard. Tier S rows additionally get
+one agent per Category B pipeline (their angles differ; S rows ship `trigger=AGENT-ASSIGN` - the
+answering agent must set ATTACKER-DRIVEN/ROUTINE-OPERATION/BOTH).
+**Fan-out is context hygiene, not shared-file concurrency:** even when two agents run in
+parallel, the single-writer shard rule means no lost updates; on RAM/API-limited hosts still run
+them SEQUENTIALLY (one at a time) - the point is a small clean context per family, and each
+answering agent is registered in task-registry.json like any other subagent.
 
 The shared candidate queue uses the canonical finding schema (open-kritt `workflows.vulnerabilities`
 field set + our referee columns), see `templates/candidates.sample.csv`: id, source_pipeline,
@@ -646,9 +666,12 @@ the finding agents) per finding batch whose only job is refutation:
    function lacking a row is re-queued to a fresh agent (this closes the skimming gap).
    Any ledger/inventory row that still names an out-of-scope file is auto-stamped
    `REFUTED - SCOPE.md (<line>) file out of program scope` before counting. ALSO
-   audit the kb/kritt.md ledger: ZERO rows may remain UNANSWERED at promotion (tier M resolved
-   once - verify each has ANSWERED/REFUTED; tier S resolved per pipeline - verify each pipeline
-   answered every S row). A REFUTED row that leans on a role gate is rejected unless it shows
+   merge and audit the KB ledger: run
+   `python3 skills/openaudit/templates/kb_kritt_merge.py --workspace out/{slug} --pipelines <comma-list> --check`.
+   The merge script is the ONLY writer of kb/kritt.md; `--check` must be green (ZERO rows
+   UNANSWERED; tier M first-terminal-answer merged once; tier S per-pipeline matrix complete)
+   before any promotion. `kb/kritt-merge.json` carries the per-pipeline tier-S coverage this
+   referee cites. A REFUTED row that leans on a role gate is rejected unless it shows
    the 3-part gate-bypass answer: attacker-satisfiable WITHOUT stolen keys? legit holder
    triggers it in NORMAL operation? harms users even when authorized? all three "no" with
    citations, or the row re-opens as LEAD. TRIGGER FLOOR: any row tagged ROUTINE-OPERATION
@@ -917,11 +940,13 @@ Creete a section and a table called _Issues found_ for both deployment issues an
 - If the finding is INFO or LOW level, ignore them - let's not make the output too noisy
 - If the finding is documented, do not add it to the summary
 
-Add a short section _KRITT question ledger_ summarizing the kritt.md results: total questions,
-how many ANSWERED (-> findings above), REFUTED (each with its blocking file:line, so the
-completion is auditable not asserted), and any still UNANSWERED (must be zero to call the run
-done). Do not dump the raw list - the full receipts live in the pipeline reports; this section
-proves nothing was quietly skipped, including privileged-gate refutations.
+Add a short section _KRITT question ledger_ summarizing the merged kritt.md results: total
+questions, how many ANSWERED (-> findings above), REFUTED (each with its blocking file:line, so
+the completion is auditable not asserted), and any still UNANSWERED (must be zero to call the run
+done). Cite `kb/kritt-merge.json` for the per-pipeline tier-S matrix (each pipeline answered
+every S row) - kritt.md is the parent-merged ledger, not any single agent's scratchpad. Do not
+dump the raw list - the full receipts live in the pipeline reports and answer shards; this
+section proves nothing was quietly skipped, including privileged-gate refutations.
 
 Creete a section and a table called _Cross reference_
 

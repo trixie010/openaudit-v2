@@ -400,8 +400,9 @@ liveness consequence stays a LEAD in the drop log, never a silent deletion.
   fails); apply FP-PREVENTION patterns FP-1..FP-10 before accepting any dismissal; verdict every
   candidate CONFIRMED/BLOCKED/LEAD (LEADs become Category C properties); diff coverage matrices
   against kb/functions.csv and re-queue unaccounted functions; escalation rule: cross-category
-  disagreement keeps the higher severity until a PoC settles it. ALSO audits the kb/kritt.md
-  ledger (zero UNANSWERED rows; role-gate REFUTED rows need the 3-part bypass; any
+  disagreement keeps the higher severity until a PoC settles it. ALSO merges + audits the
+  kb/kritt.md ledger (`templates/kb_kritt_merge.py --check`: zero UNANSWERED rows; every tier-S
+  pipeline answered every S row; role-gate REFUTED rows need the 3-part bypass; any
   ROUTINE-OPERATION row refuted on 'only privileged callers' = automatic overturn) and applies
   the composed ranker when re-grading. Two sight-lines (SKILL 5.5): the ledger-grader SEES the
   finder's citations; the §8 execution skeptic runs BLIND to the finder on `confirmed-*` rows,

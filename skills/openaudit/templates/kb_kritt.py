@@ -22,6 +22,10 @@ CLASS_TAG = re.compile(r"(PROFIT|CANARY|WTOK|ACCUM|COMPLY|STATE_MACHINE|FEE_VOL|
                        r"NEGATIVE|SIMPLE|INLINE)\b")
 SAMPLE_CAP = 6
 
+def clean(text):
+    """One physical line per table cell; pipes would split the markdown row."""
+    return re.sub(r"\s+", " ", str(text)).replace("|", "\\|").strip()
+
 def fn_label(nid):
     return nid.split("::", 1)[-1].split("(")[0]
 
@@ -203,8 +207,8 @@ def main():
         i = 0
         for tier, mech, trig, grp, q, ev in rows:
             i += 1
-            f.write(f"| {tier}{i:03d} | {tier} | {mech} | {trig} | {grp} | {q} | {ev} | "
-                    f"UNANSWERED | - |\n")
+            f.write(f"| {tier}{i:03d} | {tier} | {clean(mech)} | {clean(trig)} | "
+                    f"{clean(grp)} | {clean(q)} | {clean(ev)} | UNANSWERED | - |\n")
     mc = sum(1 for r in rows if r[0] == "M"); sc = sum(1 for r in rows if r[0] == "S")
     with open(a.out, "a") as f:
         if oos:
