@@ -23,6 +23,14 @@ LEDGER = """# KRITT question ledger
 """
 
 
+LEDGER_UNIFORM = """# KRITT question ledger
+
+| id | tier | mechanism | trigger | scope-group | question | evidence | status | refutation |
+|---|---|---|---|---|---|---|---|---|
+| M003 | M | slot-writer | BOTH | A::allowedCaller | can the attacker rewrite entropySlots? [uniform guards: onlyOwner setAllowedCaller] | src/A.sol:30 | UNANSWERED | - |
+"""
+
+
 def answer(row_id, status, pipeline="p1", **extra):
     doc = {"row_id": row_id, "status": status, "pipeline": pipeline}
     doc.update(extra)
@@ -109,6 +117,29 @@ class KrittMergeTests(unittest.TestCase):
         self.assertEqual(kb_kritt_merge.merge(self.ws, ["p1"]), 1)
         self.assertRegex(self.ledger(), r"\| M002 \|.*\| UNANSWERED \|")
         self.assertIn("bypass_check", self.ledger())
+
+    def test_uniform_guard_refutation_without_bypass_check_is_rejected(self):
+        with open(os.path.join(self.ws, "kb", "kritt.md"), "w") as f:
+            f.write(LEDGER_UNIFORM)
+        self.write("p1.jsonl", [
+            answer("M003", "REFUTED", refutation=refuted("src/A.sol:30")),
+        ])
+        self.assertEqual(kb_kritt_merge.merge(self.ws, ["p1"], check_only=True), 1)
+        self.assertEqual(kb_kritt_merge.merge(self.ws, ["p1"]), 1)
+        self.assertRegex(self.ledger(), r"\| M003 \|.*\| UNANSWERED \|")
+        self.assertIn("uniform-guard", self.ledger())
+
+    def test_uniform_guard_refutation_with_false_bypass_passes(self):
+        with open(os.path.join(self.ws, "kb", "kritt.md"), "w") as f:
+            f.write(LEDGER_UNIFORM)
+        self.write("p1.jsonl", [
+            answer("M003", "REFUTED", refutation=refuted(
+                "src/A.sol:30",
+                bypass={"attacker_satisfiable": False, "routine_holder": False,
+                        "harms_when_authorized": False})),
+        ])
+        self.assertEqual(kb_kritt_merge.merge(self.ws, ["p1"]), 0)
+        self.assertRegex(self.ledger(), r"\| M003 \|.*\| REFUTED \| src/A\.sol:30 \[bypass: F/F/F\]")
 
     def test_first_terminal_tier_m_answer_wins(self):
         self.write("p1.jsonl", [

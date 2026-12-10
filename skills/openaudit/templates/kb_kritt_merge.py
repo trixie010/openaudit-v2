@@ -160,10 +160,19 @@ def validate_answer(ans, row):
     if not isinstance(ref, dict) or not _cell(ref.get("blocking_line", "")):
         return "REFUTED without refutation.blocking_line"
     gate_row = row["mechanism"] == "gate-bypass" or row["trigger"] == "ROUTINE-OPERATION"
+    # A slot-writer row annotated with uniform guards is refuted by leaning on
+    # those guards ("only the owner can call the setter"). That is still a
+    # role-gate argument: the answer must show the attacker cannot satisfy the
+    # guard, a routine holder does not trigger the harm, and authorization
+    # itself is harmless. Otherwise it must re-open as LEAD/ANSWERED.
+    uniform = "[uniform guards:" in (row.get("question") or "").lower()
+    if uniform:
+        gate_row = True
     if gate_row:
         check = ref.get("bypass_check")
         if not isinstance(check, dict):
-            return "role-gated REFUTED lacks the 3-part bypass_check"
+            return ("uniform-guard REFUTED lacks the 3-part bypass_check"
+                    if uniform else "role-gated REFUTED lacks the 3-part bypass_check")
         missing = [k for k in BYPASS_KEYS if not isinstance(check.get(k), bool)]
         if missing:
             return "bypass_check missing booleans: %s" % ",".join(missing)
