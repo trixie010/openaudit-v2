@@ -121,23 +121,39 @@ Rules:
 Matching is a deterministic TF-IDF shortlist (cosine over title+body vs
 title+summary+trigger). Each GT is matched by its best produced row; produced rows
 above `--threshold` align to their best GT. Rows in `[--judge-floor, --threshold)`
-are listed as low-confidence; pass `--judge-cmd` to let an LLM confirm them.
+are judged against the **top-k** GT candidates (`--topk`, default 5), not only the
+single best cosine: a true root often sits just below an unrelated high-similarity
+row. Pass `--judge-cmd` to enable the judge. Every alignment records
+`via=threshold|judge|manual` and the judge reason in `score.json` and
+`scorecard.md`; decisions are cached in `<workdir>/judge-cache.json`.
+
+If a reviewed pair is still wrong (the judge can conflate two similar roots), put
+it in `<workdir>/match-overrides.json`:
+
+```json
+{"C-001": {"gt_id": "H-04", "reason": "generation-reset root, not the mintWithBudget root"}}
+```
+
+Overrides bypass cosine/judge for that produced row and are reported as
+`via=manual`; they are for inspected matches only, never for tuning a score
+before reading the scorecard.
 
 ### Threshold calibration (read before tuning)
 
 Absolute cosine thresholds do NOT port across contests - GT body length and wording dominate.
-Observed on two blind replays:
+C4 `report.md` bodies also start with a multi-KB "Submitted by ... also found by ..."
+attribution list, which alone can push a correct pair below 0.1. Observed on blind replays:
 
 | Contest | Correct-pair sims | Best false sim | Gap-midpoint |
 |---|---|---|---|
 | 2024-06-vultisig | 0.181-0.242 | 0.151 | ~0.17 |
 | 2024-05-munchables | 0.141-0.230 | 0.121 | ~0.13 |
+| 2024-07-traitforge | 0.090-0.230 | ~0.10 | ~0.10 |
 
 A best-vs-second margin rule was also tried and rejected: a false pair scored ratio 2.64 while a
 true pair scored 1.11. So do not tune a new global threshold on one contest and call it a score -
-report the default run AND the gap-calibrated run, and use `--judge-cmd` for cross-contest
-comparisons. Any threshold that recovers the true pairs on these two runs is post-hoc; treat it as
-diagnostic, not a general default.
+report the default run AND the judged/top-k run, and inspect the matched-pairs table. Any threshold
+that recovers the true pairs on these runs is post-hoc; treat it as diagnostic, not a general default.
 
 ### `--judge-cmd` protocol
 
