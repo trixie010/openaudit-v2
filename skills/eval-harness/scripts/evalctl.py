@@ -558,8 +558,11 @@ def cmd_score(args):
     lines.append(f"| Answer key (unique H/M) | {score['gt_counts']} total={score['gt_total']} |")
     lines.append(f"| Produced H/M | {score['produced_hm']} (read-confirmed {score['produced_read_confirmed']}, PoC-backed {score['produced_submitted']}) |")
     if score["pipelines"]:
-        roster = ", ".join(f"{name} ({count})" for name, count in sorted(score["pipelines"].items()))
-        lines.append(f"| Discovery pipelines | {len(score['pipelines'])}: {roster} |")
+        if set(score["pipelines"]) == {"unknown"}:
+            lines.append("| Discovery pipelines | not recorded (pre-roster run) |")
+        else:
+            roster = ", ".join(f"{name} ({count})" for name, count in sorted(score["pipelines"].items()))
+            lines.append(f"| Discovery pipelines | {len(score['pipelines'])}: {roster} |")
     if score["artifact_warnings"]:
         lines.append("| Artifact warning | " + "; ".join(score["artifact_warnings"]).replace("|", "/") + " |")
     lines.append(f"| Recall - all | {pct(score['recall_all'])} ({score['matched_gt_all']}/{score['gt_total']}) |")
