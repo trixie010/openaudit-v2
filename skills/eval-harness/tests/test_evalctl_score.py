@@ -104,7 +104,7 @@ class ScoreMatchTests(unittest.TestCase):
         self.assertEqual(evalctl.cmd_misses(args), 0)
         text = (self.wd / "missed-roots.md").read_text()
         self.assertIn("G-01", text)
-        self.assertIn("never surfaced", text)
+        self.assertIn("no near row", text)
         self.assertNotIn("| G-02 |", text)
 
     def test_regress_fails_on_root_swap_with_flat_recall(self):

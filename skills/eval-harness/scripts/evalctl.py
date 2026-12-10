@@ -823,8 +823,9 @@ def cmd_misses(args):
         lines.append("")
     lines.append(f"{len(missed)} of {len(gt)} answer-key H/M roots unmatched.")
     lines.append("")
-    lines.append("`surfaced-adjacent` = nearest produced row is at or above the")
-    lines.append(f"diagnostic cosine floor ({args.floor:.2f}); it is not a match.")
+    lines.append("`cosine-near` = nearest produced row is at or above the")
+    lines.append(f"diagnostic cosine floor ({args.floor:.2f}). It is a shortlist")
+    lines.append("for inspection, not evidence that discovery touched the root.")
     lines.append("")
 
     if missed and produced:
@@ -842,9 +843,9 @@ def cmd_misses(args):
             if best[1] is not None and best[0] >= args.floor:
                 near = produced[best[1]].get("id", "?")
                 sim = f"{best[0]:.2f}"
-                status = "surfaced-adjacent"
+                status = "cosine-near"
             else:
-                near, sim, status = "-", "-", "never surfaced"
+                near, sim, status = "-", "-", "no near row"
             lines.append(
                 f"| {g.get('id','')} | {g.get('severity','')} | "
                 f"{g.get('title','').replace('|', '/')[:100]} | {near} | {sim} | {status} |")

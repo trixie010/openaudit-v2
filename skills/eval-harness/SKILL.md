@@ -97,9 +97,11 @@ python scripts/evalctl.py misses 2024-07-reserve \
 ```
 
 It lists every unmatched H/M root with its nearest produced row and marks
-`surfaced-adjacent` (diagnostic cosine >= 0.10) versus `never surfaced`. A
-never-surfaced root is a discovery gap; an adjacent one is a referee/PoC gap.
-Missed roots are regression targets, never backfilled into the frozen set.
+`cosine-near` (diagnostic cosine >= 0.10) versus `no near row`. Cosine-near is
+a shortlist for inspection, not evidence the root was found; confirm with the
+code anchor or judge. A root with no near row is a discovery gap; a
+cosine-near root may still be a referee/PoC gap. Missed roots are regression
+targets, never backfilled into the frozen set.
 
 Rules:
 - **Never baseline a run you have not reviewed.** A bad run pinned as "good" turns the gate into
