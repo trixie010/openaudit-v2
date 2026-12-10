@@ -321,15 +321,19 @@ outcome. A missing row is a coverage gap, not "nothing found".
 The KB from Stage 0.5 is built in EVERY mode - it is cheap and every other stage depends on it.
 Only the Category C execution differs between modes.
 
-**CROSS-CUTTING CHECKS (mandatory, every target, every mode)**: also run Pipeline 8.5's four
+**CROSS-CUTTING CHECKS (mandatory, every target, every mode)**: also run Pipeline 8.5's six
 generic passes and record them in `out/{slug}/reports/cross-cutting.md` - (a) slippage/deadline
 bounds on every pool/market-dependent call (`burn`/`collect`/`mint`/`swap`/`add`/`remove`,
 `liquidate`/`redeem`/`withdraw`), (b) documentation-vs-code parity (documented
 burnable/pausable/caps/fees/roles/upgradeability), (c) branch parity (alternate/privileged
-branches must keep the main path's remainder/fee/validation invariants), and (d) dual
+branches must keep the main path's remainder/fee/validation invariants), (d) dual
 set-membership (approve/disapprove, allow/deny, add/remove must reject the opposite membership
-and be idempotent). They are cheap and repeatedly produce contest findings that coding-only
-review misses. Accounting-heavy targets (vault, AMM, lending, staking, bridge,
+and be idempotent), (e) uniqueness/cardinality invariants (exactly-one sentinels such as a
+per-generation "golden god", unique nullifiers, duplicate-mint paths, zero-winner cases), and
+(f) epoch rollover boundaries (every path that advances a generation/round/period - mint vs
+forge vs admin - preserves price, cap, counters and pre-existing children; check `==` vs `>=`
+and pre/post-increment writes). They are cheap and repeatedly produce contest findings that
+coding-only review misses. Accounting-heavy targets (vault, AMM, lending, staking, bridge,
 escrow) should also run Pipeline 8.6's accounting-first money-map pass and write
 `out/{slug}/reports/accounting-first.md`, plus Pipeline 8.7's state-inconsistency pass
 (coupled-state map, mutation matrix, parallel-path diff, masking-code detection) and write
@@ -666,6 +670,20 @@ the finding agents) per finding batch whose only job is refutation:
    - FP-7 cast exception: explicit casts (`uint128(x)`, `int256(x)`) do NOT revert under Solidity
      0.8+ checked arithmetic - they truncate. Do not dismiss a cast/truncation finding as
      "0.8 is safe" without checking the target width.
+ 3b. PRIVILEGE FALSIFICATION: never accept "admin-only", "onlyOwner", "trusted role", or
+     "the docs say so" as a refutation by itself. For every candidate whose dismissal rests on
+     a privileged caller:
+     - cite the enforcing modifier/require and the role source (`file:line`);
+     - enumerate every writer of that role/mapping: constructor, initializer, `grantRole`,
+       `transferOwnership`, setters, proxy-admin slots - look for a missing initializer, a
+       public or incorrectly-gated writer, or a role that is never granted;
+     - enumerate alternate paths to the same state: public wrapper, callback, ERC721/1155
+       operator approval, batch/loop function, `delegatecall` target, migration branch;
+     - if the code does NOT enforce what the comment/doc/README claims, report the
+       access-control gap as a finding; docs are evidence of intent, not of enforcement.
+     Record the attempt in `evidence_boundary` ("modifier `onlyOwner` at Foo.sol:42; ownership
+     writers checked; no bypass" or the bypass found). A refutation that says "only privileged
+     callers" without this is an automatic referee OVERTURN (see the 3-part bypass rule above).
 4. Coverage audit: diff each pipeline's coverage matrix against kb/functions.csv **rows where
    in_scope=true** (out-of-scope functions are context, never duties); any in-scope manifest
    function lacking a row is re-queued to a fresh agent (this closes the skimming gap).
@@ -712,7 +730,12 @@ the finding agents) per finding batch whose only job is refutation:
 7. SEVERITY + AXES: the referee assigns severity FRESH from the program's impact table,
     ignoring the finding agent's label, and fills the four confirm axes (`program_minimum`,
     `evidence_boundary`, `submission_advice`, `dup_risk`). A described impact that matches a named payable impact class cannot be
-    rated below it. If `out/{slug}/poc-results.md` exists, read its PoC table FIRST: a passing PoC
+    rated below it. Severity challenge for every Medium+: name the exact impact class and ask
+    whether the PoC shows (i) a core path permanently unusable, (ii) user funds frozen/lost or
+    a claim redirected, (iii) unbacked mint/withdraw, or (iv) repeatable griefing the program
+    pays for. If yes, check the High class before defaulting to Medium - "it is only DoS" is
+    not a downgrade when the path never recovers. Record the class wording in
+    `submission_advice`. If `out/{slug}/poc-results.md` exists, read its PoC table FIRST: a passing PoC
     asserting the impact outranks any agent opinion on exploitability AND severity. If
     `corpus_context` is populated on a candidate, weigh it as corroborating context, not as
     independent proof - the target citation requirement still applies.

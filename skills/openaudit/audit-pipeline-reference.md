@@ -207,7 +207,7 @@ shared `out/{protocol_slug}/candidates.csv`; violations become Foundry PoC skele
 - **Output**: Write to `{output_dir}/auditmos-skills.md`
 
 ### Pipeline 8.5: Cross-cutting checks (mandatory, every target)
-Four cheap generic passes that keep paying off. Run them in every mode regardless of protocol
+Six cheap generic passes that keep paying off. Run them in every mode regardless of protocol
 type; they are independent of the AI checklists. Write results to
 `{output_dir}/cross-cutting.md` with one row per checked call/feature:
 `location | check | result | finding-id`.
@@ -242,6 +242,19 @@ type; they are independent of the AI checklists. Write results to
    directions: adding to set A must fail if the caller is already in set B, and vice versa;
    removing must not leave a stale entry that still counts. Tally bugs here silently let one
    actor count in both camps or double-count after a delete/re-propose.
+5. **Uniqueness and cardinality invariants.** For every "unique", "one per", or sentinel concept
+   (one golden-god/winner per generation, unique nullifier, one mint per address, exactly-N
+   winners), write the invariant and attack it: is the sentinel reachable in every epoch or can
+   it strand in trailing slots, can two paths (mint/forge/airdrop) create it twice, does a
+   counter reset preserve cardinality at rollover, and is the zero/duplicate case treated as
+   valid? Typical smells: a sentinel written only by the early batches; a reset that zeroes a
+   count shared with pre-existing children; `>`/`>=` around the max; a "first one wins" loop
+   that can settle twice.
+6. **Epoch/rollover boundaries.** For every generation/round/period/phase transition, check all
+   triggers (mint vs forge vs admin poke vs timestamp) apply the same checks, that state written
+   before the increment is not erased, that price/cap/counters follow the documented progression,
+   and that the transition is reachable exactly once. Exercise the `max-1`, `max`, `max+1`
+   boundary - most off-by-one and lost-child bugs live there.
 
 ### Pipeline 8.6: Accounting-first pass (optional, high leverage)
 Adapted from 0xSimao's `evm-cortex` (MIT) - <https://github.com/0xSimao/evm-cortex>.
