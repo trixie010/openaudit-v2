@@ -61,9 +61,10 @@ Outputs, under `--workdir`:
 | `_answer_key/meta.json` | slug/title/date/contest + counts + dup stats |
 | `target/` | blind source tree (git clone at HEAD) |
 | `produced.jsonl` | normalized produced findings |
-| `score.json` | machine-readable metrics |
+| `score.json` | machine-readable metrics (including `matched_gt_ids` / `missed_gt_ids`) |
 | `baseline.json` | pinned score to regress against (from `evalctl.py baseline`) |
 | `scorecard.md` | human scorecard (missed GT, FPs, duplicates) |
+| `missed-roots.md` | unmatched roots + nearest produced row (from `evalctl.py misses`) |
 | `BLIND_BRIEF.md` | scope + rules handed to the audit run |
 
 ## Regression gate (run before AND after every pipeline change)
@@ -78,10 +79,27 @@ python scripts/evalctl.py baseline 2024-07-reserve \
 
 # ...change prompts/gate, re-run the SAME contest blind, parse + score...
 
-# Nonzero exit on: any new false positive, >2pp recall drop, any new submit overclaim
+# Nonzero exit on: any new false positive, >2pp recall drop, any new submit overclaim,
+# or any newly missed answer-key root (root swaps count even when recall is flat)
 python scripts/evalctl.py regress 2024-07-reserve \
   --workdir ~/openaudit/eval-runs/2024-07-reserve
 ```
+
+### Missed-root map
+
+`score.json` records matched/missed root IDs, and `regress` fails when a root
+that was matched at baseline is missed now - percentage recall alone hides a
+one-for-one swap. After scoring, write the diagnostic map:
+
+```bash
+python scripts/evalctl.py misses 2024-07-reserve \
+  --workdir ~/openaudit/eval-runs/2024-07-reserve
+```
+
+It lists every unmatched H/M root with its nearest produced row and marks
+`surfaced-adjacent` (diagnostic cosine >= 0.10) versus `never surfaced`. A
+never-surfaced root is a discovery gap; an adjacent one is a referee/PoC gap.
+Missed roots are regression targets, never backfilled into the frozen set.
 
 Rules:
 - **Never baseline a run you have not reviewed.** A bad run pinned as "good" turns the gate into

@@ -393,6 +393,13 @@ def cmd_score(args):
         log("[score] empty produced.jsonl (run parse first)")
         return 1
 
+    artifact_warnings = []
+    if not (DEFAULT_OUT / slug / "reports" / "cross-cutting.md").exists():
+        artifact_warnings.append(
+            "8.5 cross-cutting report missing "
+            f"(out/{slug}/reports/cross-cutting.md); this score may reflect a "
+            "partial pipeline roster")
+
     gt_docs = [tok((g.get("title", "") + " " + g.get("body", ""))) for g in gt]
     p_docs = [tok(p.get("text", "")) for p in produced]
     vecs = build_vectors(gt_docs + p_docs)
@@ -495,6 +502,13 @@ def cmd_score(args):
         "matched_gt_all": len(matched_all),
         "matched_gt_confirmed": len(matched_conf),
         "matched_gt_read_confirmed": len(matched_read),
+        "matched_gt_ids": [gt[j].get("id", "") for j in sorted(matched_all)],
+        "missed_gt_ids": [g.get("id", "") for j, g in enumerate(gt) if j not in matched_all],
+        "missed_gt": [
+            {"id": g.get("id", ""), "severity": g.get("severity", ""),
+             "title": g.get("title", "")}
+            for j, g in enumerate(gt) if j not in matched_all
+        ],
         "recall_all": recall(list(range(len(gt)))),
         "recall_confirmed": recall_conf(list(range(len(gt)))),
         "recall_read_confirmed": recall_read(list(range(len(gt)))),
@@ -515,6 +529,7 @@ def cmd_score(args):
         "judge_used": bool(args.judge_cmd),
         "judge_topk": args.topk,
         "overrides_used": sum(1 for _, _, _, via, _ in aligned if via == "manual"),
+        "artifact_warnings": artifact_warnings,
         "matches": [
             {"produced_id": produced[i].get("id", ""),
              "gt_id": gt[j].get("id", ""),
@@ -545,6 +560,8 @@ def cmd_score(args):
     if score["pipelines"]:
         roster = ", ".join(f"{name} ({count})" for name, count in sorted(score["pipelines"].items()))
         lines.append(f"| Discovery pipelines | {len(score['pipelines'])}: {roster} |")
+    if score["artifact_warnings"]:
+        lines.append("| Artifact warning | " + "; ".join(score["artifact_warnings"]).replace("|", "/") + " |")
     lines.append(f"| Recall - all | {pct(score['recall_all'])} ({score['matched_gt_all']}/{score['gt_total']}) |")
     lines.append(f"| Recall - PoC-backed | {pct(score['recall_confirmed'])} ({score['matched_gt_confirmed']}/{score['gt_total']}) |")
     lines.append(f"| Recall - read-confirmed | {pct(score['recall_read_confirmed'])} ({score['matched_gt_read_confirmed']}/{score['gt_total']}) |")
@@ -628,6 +645,8 @@ def cmd_score(args):
     log(f"[score] recall_all={pct(score['recall_all'])} recall_confirmed={pct(score['recall_confirmed'])} "
         f"precision_submitted={pct(score['precision_submitted'])} dups={score['duplicates']} "
         f"fp={score['false_positives']}")
+    for warning in artifact_warnings:
+        log(f"[score] WARN: {warning}")
     log(f"[score] wrote {wd/'score.json'} and {wd/'scorecard.md'}")
     return 0
 
@@ -701,6 +720,20 @@ def cmd_regress(args):
                 f"{key}: {b*100:.1f}% -> {c*100:.1f}% (-{drop*100:.1f}pp, "
                 f"limit {args.max_recall_drop*100:.1f}pp)")
 
+    # Flat recall can hide a root swap: losing one answer-key root while gaining
+    # another leaves the percentage unchanged. Track root identities directly.
+    base_matched = base.get("matched_gt_ids")
+    cur_matched = cur.get("matched_gt_ids")
+    if base_matched is not None and cur_matched is not None:
+        new_misses = sorted(set(base_matched) - set(cur_matched))
+        recovered = sorted(set(cur_matched) - set(base_matched))
+        if new_misses:
+            fails.append(
+                "newly missed answer-key roots: " + ", ".join(new_misses))
+        if recovered:
+            warns.append(
+                "recovered roots vs baseline: " + ", ".join(recovered))
+
     # Submission-grade discipline must not slip.
     b, c = num(base, "submit_overclaims"), num(cur, "submit_overclaims")
     if c > b:
@@ -751,6 +784,82 @@ def cmd_regress(args):
         print(f"\nREGRESSION: {len(fails)} blocking change(s) vs {base_p}")
         return 1
     print(f"OK: no blocking regression vs {base_p}")
+    return 0
+
+
+def cmd_misses(args):
+    """List every unmatched H/M root with its nearest produced row.
+
+    Diagnostic only: the cosine distance says whether discovery touched the
+    root ("surfaced-adjacent") or never surfaced it. It is not a score and
+    never changes `score.json`.
+    """
+    slug = slug_base(args.slug)
+    wd = workdir_for(args)
+    gt = [g for g in load_jsonl(wd / "_answer_key" / "ground_truth.jsonl")
+          if g.get("severity") in ("High", "Medium")]
+    produced = load_jsonl(wd / "produced.jsonl")
+    score = {}
+    sp = wd / "score.json"
+    if sp.exists():
+        score = json.loads(sp.read_text(encoding="utf-8"))
+    matched = set(score.get("matched_gt_ids") or [])
+    if not matched and score.get("matched_gt_all"):
+        log("[misses] score.json predates matched_gt_ids; re-run score first")
+        return 1
+    gt_ids = {g.get("id", "") for g in gt}
+    matched &= gt_ids
+    missed = [g for g in gt if g.get("id", "") not in matched]
+    out_path = Path(args.out) if args.out else wd / "missed-roots.md"
+
+    lines = [f"# Missed roots - {slug}", ""]
+    roster = score.get("pipelines") or {}
+    if roster and set(roster) - {"unknown"}:
+        lines.append("Pipelines: " + ", ".join(
+            f"{name} ({count})" for name, count in sorted(roster.items())))
+        lines.append("")
+    elif roster:
+        lines.append("Pipeline roster: not recorded (pre-roster run).")
+        lines.append("")
+    lines.append(f"{len(missed)} of {len(gt)} answer-key H/M roots unmatched.")
+    lines.append("")
+    lines.append("`surfaced-adjacent` = nearest produced row is at or above the")
+    lines.append(f"diagnostic cosine floor ({args.floor:.2f}); it is not a match.")
+    lines.append("")
+
+    if missed and produced:
+        gt_docs = [tok((g.get("title", "") + " " + g.get("body", ""))) for g in gt]
+        p_docs = [tok(p.get("text", "")) for p in produced]
+        vecs = build_vectors(gt_docs + p_docs)
+        gv, pv = vecs[:len(gt_docs)], vecs[len(gt_docs):]
+        index = {g.get("id", ""): j for j, g in enumerate(gt)}
+        lines.append("| GT | Sev | Title | Nearest produced | sim | status |")
+        lines.append("|---|---|---|---|---|---|")
+        for g in missed:
+            j = index[g.get("id", "")]
+            best = max(((cos(pv[i], gv[j]), i) for i in range(len(produced))),
+                       default=(0.0, None))
+            if best[1] is not None and best[0] >= args.floor:
+                near = produced[best[1]].get("id", "?")
+                sim = f"{best[0]:.2f}"
+                status = "surfaced-adjacent"
+            else:
+                near, sim, status = "-", "-", "never surfaced"
+            lines.append(
+                f"| {g.get('id','')} | {g.get('severity','')} | "
+                f"{g.get('title','').replace('|', '/')[:100]} | {near} | {sim} | {status} |")
+    elif missed:
+        lines.append("No produced rows to compare.")
+    else:
+        lines.append("_none - full recall_")
+    lines.append("")
+    lines.append("Backfill is forbidden: this file is a regression target for the")
+    lines.append("next run, not an addition to the frozen candidate set.")
+    lines.append("")
+
+    out_path.write_text("\n".join(lines), encoding="utf-8")
+    print("\n".join(lines[:12]))
+    log(f"[misses] {len(missed)} unmatched root(s) -> {out_path}")
     return 0
 
 
@@ -816,6 +925,14 @@ def main():
     b.add_argument("slug")
     b.add_argument("--workdir")
     b.set_defaults(func=cmd_blind)
+
+    mi = sub.add_parser("misses", help="write missed-root map with nearest produced rows")
+    mi.add_argument("slug")
+    mi.add_argument("--workdir")
+    mi.add_argument("--out")
+    mi.add_argument("--floor", type=float, default=0.10,
+                    help="cosine floor for 'surfaced-adjacent' (diagnostic, default 0.10)")
+    mi.set_defaults(func=cmd_misses)
 
     bl = sub.add_parser("baseline", help="pin the current score.json as the regression baseline")
     bl.add_argument("slug")

@@ -91,6 +91,37 @@ class ScoreMatchTests(unittest.TestCase):
         score = self.run_score([row])
         self.assertEqual(score["pipelines"], {"corpus": 1})
 
+    def test_score_records_matched_and_missed_roots(self):
+        score = self.run_score([produced("P-1", "epsilon zeta eta")])
+        self.assertEqual(score["matched_gt_ids"], ["G-02"])
+        self.assertEqual(score["missed_gt_ids"], ["G-01"])
+        self.assertEqual(score["missed_gt"][0]["id"], "G-01")
+
+    def test_misses_writes_unmatched_roots(self):
+        self.run_score([produced("P-1", "epsilon zeta eta")])
+        args = SimpleNamespace(slug="synthetic", workdir=str(self.wd),
+                               out=None, floor=0.10)
+        self.assertEqual(evalctl.cmd_misses(args), 0)
+        text = (self.wd / "missed-roots.md").read_text()
+        self.assertIn("G-01", text)
+        self.assertIn("never surfaced", text)
+        self.assertNotIn("| G-02 |", text)
+
+    def test_regress_fails_on_root_swap_with_flat_recall(self):
+        base = {
+            "slug": "synthetic", "recall_all": 0.5, "recall_confirmed": 0.5,
+            "recall_high": 1.0, "false_positives": 0,
+            "false_positives_read_confirmed": 0, "submit_overclaims": 0,
+            "duplicates": 0, "precision_submitted": 0.5,
+            "matched_gt_ids": ["G-01"],
+        }
+        current = dict(base, matched_gt_ids=["G-02"])
+        (self.wd / "score.json").write_text(json.dumps(current))
+        (self.wd / "baseline.json").write_text(json.dumps(base))
+        args = SimpleNamespace(slug="synthetic", workdir=str(self.wd),
+                               baseline=None, max_recall_drop=0.02)
+        self.assertEqual(evalctl.cmd_regress(args), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
