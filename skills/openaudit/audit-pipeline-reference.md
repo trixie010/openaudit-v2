@@ -229,7 +229,10 @@ type; they are independent of the AI checklists. Write results to
    immutable/renounced ownership but an admin remains). Severity follows the program impact
    table - spec-only divergence with no fund impact is Low/QA, so report it without inflating.
    Include token-standard expectations (`burn`/`burnFrom`, `permit`), upgradeability claims, and
-   documented caps/limits.
+   documented caps/limits. For every documented role or permission, also open the function and
+   cite the enforcing modifier/`require` plus every writer of the role mapping: a docs/comment
+   claim the code does not enforce - or a role that anyone can initialize or grant - is an
+   access-control finding, not a docs nit (referee step 3b).
 3. **Branch parity.** For every alternate or privileged branch (`if (msg.sender == X)`,
    `if (migration)`, `if (initializing)`, `else`, early `return`), compare it against the main
    path and require it to preserve the same invariants: remainder/rounding updates, fee
