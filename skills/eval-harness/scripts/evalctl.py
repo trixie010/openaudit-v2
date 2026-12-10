@@ -294,6 +294,7 @@ def cmd_parse(args):
         text = " ".join(x for x in (title, r.get("summary", ""), r.get("trigger_flow", ""), fname) if x)
         produced.append({
             "id": r.get("id", ""),
+            "source_pipeline": (r.get("source_pipeline") or "").strip(),
             "severity": sev,
             "severity_raw": sev_raw,
             "title": title,
@@ -487,6 +488,8 @@ def cmd_score(args):
         "gt_counts": dict(Counter(g["severity"] for g in gt)),
         "produced_total": len(produced),
         "produced_hm": len(hm_idx),
+        "pipelines": dict(Counter(
+            (p.get("source_pipeline") or "unknown") for p in produced)),
         "produced_submitted": len(sub_idx),
         "produced_read_confirmed": len(read_idx),
         "matched_gt_all": len(matched_all),
@@ -539,6 +542,9 @@ def cmd_score(args):
     lines.append("|---|---|")
     lines.append(f"| Answer key (unique H/M) | {score['gt_counts']} total={score['gt_total']} |")
     lines.append(f"| Produced H/M | {score['produced_hm']} (read-confirmed {score['produced_read_confirmed']}, PoC-backed {score['produced_submitted']}) |")
+    if score["pipelines"]:
+        roster = ", ".join(f"{name} ({count})" for name, count in sorted(score["pipelines"].items()))
+        lines.append(f"| Discovery pipelines | {len(score['pipelines'])}: {roster} |")
     lines.append(f"| Recall - all | {pct(score['recall_all'])} ({score['matched_gt_all']}/{score['gt_total']}) |")
     lines.append(f"| Recall - PoC-backed | {pct(score['recall_confirmed'])} ({score['matched_gt_confirmed']}/{score['gt_total']}) |")
     lines.append(f"| Recall - read-confirmed | {pct(score['recall_read_confirmed'])} ({score['matched_gt_read_confirmed']}/{score['gt_total']}) |")

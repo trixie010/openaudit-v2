@@ -85,6 +85,12 @@ class ScoreMatchTests(unittest.TestCase):
         self.assertEqual(score["matches"], [])
         self.assertEqual(score["false_positives"], 1)
 
+    def test_score_records_discovery_pipeline_roster(self):
+        row = produced("P-1", "epsilon zeta eta")
+        row["source_pipeline"] = "corpus"
+        score = self.run_score([row])
+        self.assertEqual(score["pipelines"], {"corpus": 1})
+
 
 if __name__ == "__main__":
     unittest.main()

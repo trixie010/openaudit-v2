@@ -138,6 +138,14 @@ Overrides bypass cosine/judge for that produced row and are reported as
 `via=manual`; they are for inspected matches only, never for tuning a score
 before reading the scorecard.
 
+### Report the discovery roster
+
+`parse` carries `source_pipeline`, and every `score.json` / `scorecard.md`
+lists the pipelines that produced the candidates. A score from a partial roster
+is a partial score: state the roster next to the recall number ("40%, four
+pipelines, cross-cutting/accounting passes not run"). Do not compare a subset
+replay against a full-roster baseline without saying so.
+
 ### Threshold calibration (read before tuning)
 
 Absolute cosine thresholds do NOT port across contests - GT body length and wording dominate.
