@@ -259,7 +259,8 @@ _CORE_LIFECYCLE = re.compile(
 _VICTIM = re.compile(
     r"\b(users?|lps?|liquidity providers?|depositors?|borrowers?|stakers?|"
     r"holders?|claimants?|lenders?|investors?|participants?|victims?|protocol|"
-    r"vault|pool|market|treasury|dao|shareholders?)\b",
+    r"vault|pool|market|treasury|dao|shareholders?|owners?|minters?|forgers?|"
+    r"mergers?|buyers?|sellers?|traders?|nukers?|beneficiar(?:y|ies)|recipients?)\b",
     re.I,
 )
 _CONSEQUENCE = re.compile(
@@ -268,7 +269,8 @@ _CONSEQUENCE = re.compile(
     r"deprived|overpay\w*|underpay\w*|extract\w*|withdraw\w*\s+more|"
     r"less than|worth less|value loss|funds?\s+(?:are\s+|is\s+)?(?:lost|at risk)|"
     r"unable\s+to\s+(?:withdraw|redeem|repay|unstake|claim|transfer)|"
-    r"cannot\s+(?:withdraw|redeem|repay|unstake|claim|transfer))\b",
+    r"cannot\s+(?:withdraw|redeem|repay|unstake|claim|transfer)|"
+    r"inflat\w*|dilut\w*|impaired|denial[- ]of[- ]service|permanently\s+(?:brick\w*|halt\w*|disable\w*))\b",
     re.I,
 )
 _ANCHOR_STOP = STOP | {

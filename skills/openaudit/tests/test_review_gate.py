@@ -91,6 +91,16 @@ class HarmGateTests(unittest.TestCase):
         )
         self.assertEqual(review_gate.check_harm(c), [])
 
+    def test_role_specific_victims_pass_harm_check(self):
+        cases = [
+            "Token owner loses the NFT and its full nuke claim; the operator receives the ETH.",
+            "Users cannot batch-mint at all; the function is permanently impaired.",
+            "All holders: an extra child NFT is minted, inflating supply and diluting claims.",
+            "The boundary minter overpays 0.245 ETH for a new-generation token.",
+        ]
+        for harm in cases:
+            self.assertEqual(review_gate.check_harm(candidate(harm=harm)), [], harm)
+
     def test_evidence_requires_harm_only_for_confirmed_poc(self):
         base = candidate(
             line="42", trigger="deposit -> withdraw -> drain", input_example="1e18",
