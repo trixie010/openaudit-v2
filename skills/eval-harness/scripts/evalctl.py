@@ -362,7 +362,8 @@ def judge(cmd, produced, truth, sim):
         m = re.search(r"\{.*\}", r.stdout, re.S)
         if not m:
             return None
-        return bool(json.loads(m.group(0)).get("match"))
+        d = json.loads(m.group(0))
+        return {"match": bool(d.get("match")), "reason": str(d.get("reason", ""))}
     except Exception as e:
         log(f"[judge] error: {e}")
         return None
@@ -399,27 +400,68 @@ def cmd_score(args):
 
     aligned = []
     lowconf = []
+    overrides = {}
+    ov_path = Path(args.overrides).expanduser() if args.overrides else wd / "match-overrides.json"
+    if ov_path.exists():
+        try:
+            overrides = json.loads(ov_path.read_text(encoding="utf-8"))
+        except Exception as e:
+            log(f"[score] bad overrides {ov_path}: {e}")
+    gt_by_id = {g.get("id", ""): j for j, g in enumerate(gt)}
+    cache_path = wd / "judge-cache.json"
+    cache = {}
+    if cache_path.exists():
+        try:
+            cache = json.loads(cache_path.read_text(encoding="utf-8"))
+        except Exception:
+            cache = {}
+
+    def cached_judge(p, g, sim):
+        key = f"{p.get('id','')}::{g.get('id','')}::{sim:.4f}"
+        hit = cache.get(key)
+        if hit is not None:
+            return hit
+        d = judge(args.judge_cmd, p, g, sim)
+        if d is not None:
+            cache[key] = d
+            cache_path.write_text(json.dumps(cache, indent=1, sort_keys=True), encoding="utf-8")
+        return d
+
     for i, p in enumerate(produced):
         sims = sorted(((cos(pv[i], gv[j]), j) for j in range(len(gt))), reverse=True)
         best_sim, best_j = sims[0]
-        ok = best_sim >= args.threshold
-        if not ok and best_sim >= args.judge_floor and args.judge_cmd:
-            if judge(args.judge_cmd, p, gt[best_j], best_sim) is True:
-                ok = True
-        if ok:
-            aligned.append((i, best_j, best_sim))
+        ov = overrides.get(p.get("id", ""))
+        if ov and ov.get("gt_id") in gt_by_id:
+            j = gt_by_id[ov["gt_id"]]
+            aligned.append((i, j, cos(pv[i], gv[j]), "manual", ov.get("reason", "")))
+            continue
+        chosen = None
+        if best_sim >= args.threshold:
+            chosen = (best_j, best_sim, "threshold", "")
+        elif args.judge_cmd:
+            # Judge the top-k plausible GT rows, not just the single best cosine.
+            # A true match often sits below an unrelated high-similarity row.
+            for s, j in sims[: max(1, args.topk)]:
+                if s < args.judge_floor:
+                    break
+                d = cached_judge(p, gt[j], s)
+                if d is not None and d.get("match") is True:
+                    chosen = (j, s, "judge", d.get("reason", ""))
+                    break
+        if chosen:
+            aligned.append((i, *chosen))
         elif best_sim >= args.judge_floor:
             lowconf.append((i, best_j, best_sim))
 
-    matched_all = {j for _, j, _ in aligned}
-    matched_conf = {j for i, j, _ in aligned if produced[i]["submitted"]}
-    matched_read = {j for i, j, _ in aligned if produced[i].get("read_confirmed")}
+    matched_all = {j for _, j, *_ in aligned}
+    matched_conf = {j for i, j, *_ in aligned if produced[i]["submitted"]}
+    matched_read = {j for i, j, *_ in aligned if produced[i].get("read_confirmed")}
     hm_idx = [i for i, p in enumerate(produced) if p["severity"] in SEV_HM]
     sub_idx = [i for i in hm_idx if produced[i]["submitted"]]
     read_idx = [i for i in hm_idx if produced[i].get("read_confirmed")]
-    aligned_sub = {i for i, _, _ in aligned if produced[i]["submitted"]}
-    aligned_read = {i for i, _, _ in aligned if produced[i].get("read_confirmed")}
-    per_gt = Counter(j for _, j, _ in aligned)
+    aligned_sub = {i for i, *_ in aligned if produced[i]["submitted"]}
+    aligned_read = {i for i, *_ in aligned if produced[i].get("read_confirmed")}
+    per_gt = Counter(j for _, j, *_ in aligned)
     dups = [(j, per_gt[j]) for j in per_gt if per_gt[j] > 1]
 
     def recall(idx):
@@ -468,6 +510,16 @@ def cmd_score(args):
         "threshold": args.threshold,
         "judge_floor": args.judge_floor,
         "judge_used": bool(args.judge_cmd),
+        "judge_topk": args.topk,
+        "overrides_used": sum(1 for _, _, _, via, _ in aligned if via == "manual"),
+        "matches": [
+            {"produced_id": produced[i].get("id", ""),
+             "gt_id": gt[j].get("id", ""),
+             "similarity": round(sim, 4),
+             "via": via,
+             "reason": reason}
+            for i, j, sim, via, reason in sorted(aligned, key=lambda x: (gt[x[1]].get("id", ""), produced[x[0]].get("id", "")))
+        ],
         "meta": meta,
     }
     (wd / "score.json").write_text(json.dumps(score, indent=2), encoding="utf-8")
@@ -502,6 +554,15 @@ def cmd_score(args):
     lines.append(f"| Submission overclaims (submit without PoC) | {score['submit_overclaims']} |")
     lines.append(f"| Duplicate submissions | {score['duplicates']} |")
     lines.append("")
+
+    if score["matches"]:
+        lines.append(f"## Matched pairs ({len(score['matches'])})")
+        lines.append("")
+        lines.append("| Produced | Answer-key | sim | via |")
+        lines.append("|---|---|---|---|")
+        for m in score["matches"]:
+            lines.append(f"| {m['produced_id']} | {m['gt_id']} | {m['similarity']:.2f} | {m['via']} |")
+        lines.append("")
 
     missed = [g for j, g in enumerate(gt) if j not in matched_all]
     lines.append(f"## Missed answer-key findings ({len(missed)})")
@@ -541,7 +602,7 @@ def cmd_score(args):
         lines.append("| Answer-key ID | Title | Produced rows |")
         lines.append("|---|---|---|")
         for j, c in sorted(dups, key=lambda x: -x[1]):
-            ids = ", ".join(produced[i]["id"] for i, jj, _ in aligned if jj == j)
+            ids = ", ".join(produced[i]["id"] for i, jj, *_ in aligned if jj == j)
             lines.append(f"| {gt[j].get('id','')} | {gt[j]['title'][:80]} | {c} ({ids}) |")
     else:
         lines.append("_none_")
@@ -742,6 +803,7 @@ def main():
     s.add_argument("--judge-floor", type=float, default=0.18)
     s.add_argument("--topk", type=int, default=5)
     s.add_argument("--judge-cmd", help="shell command: stdin JSON pair -> stdout {match,reason}")
+    s.add_argument("--overrides", help="JSON {produced_id: {gt_id, reason}} for reviewed matches")
     s.set_defaults(func=cmd_score)
 
     b = sub.add_parser("blind", help="write/print the blind brief")

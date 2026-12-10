@@ -77,11 +77,36 @@ def extract_decision(raw):
     return judge_llm.parse_decision(ANSI.sub("", raw or ""))
 
 
+_HELP_CACHE = None
+
+
+def run_help():
+    global _HELP_CACHE
+    if _HELP_CACHE is None:
+        try:
+            proc = subprocess.run(["opencode", "run", "--help"],
+                                  capture_output=True, text=True)
+            _HELP_CACHE = proc.stdout + proc.stderr
+        except Exception:
+            _HELP_CACHE = ""
+    return _HELP_CACHE
+
+
 def build_cmd(agent, model, workdir, prompt, pure=True):
+    """Build a command that works on both v1 and v2 opencode CLIs.
+
+    v2 removed --pure/--dir; it runs in the process cwd instead. Feature-detect
+    rather than pinning a version so old installs keep working.
+    """
+    help_txt = run_help()
     cmd = ["opencode", "run"]
-    if pure:
+    if pure and "--pure" in help_txt:
         cmd.append("--pure")
-    cmd += ["--format", "json", "--agent", agent, "--dir", workdir]
+    cmd += ["--format", "json", "--agent", agent]
+    if "--archived" in help_txt:
+        cmd.append("--archived")
+    if "--dir" in help_txt:
+        cmd += ["--dir", workdir]
     if model:
         cmd += ["--model", model]
     cmd.append(prompt)
