@@ -56,6 +56,25 @@ class QualityGateTests(unittest.TestCase):
         )
         self.assertEqual(review_gate.check_quality(c, poc_backed=True), [])
 
+    def test_holder_burn_griefing_is_not_admin_config(self):
+        c = candidate(
+            summary=(
+                "A current owner can burn a token acquired from another address; burn calls "
+                "Airdrop.subUserAmount(initialOwners[tokenId], ...), so the original minter "
+                "loses their airdrop allocation."
+            ),
+            vuln_type="griefing-airdrop-allocation",
+        )
+        self.assertEqual(review_gate.check_quality(c), [])
+
+    def test_only_owner_admin_action_stays_held(self):
+        c = candidate(
+            summary="Only the owner can pause deposits until the fix is deployed.",
+            vuln_type="privileged-pause",
+        )
+        reasons = review_gate.check_quality(c)
+        self.assertTrue(any("admin-config" in r for r in reasons), reasons)
+
     def test_fee_on_transfer_stays_held(self):
         c = candidate(
             summary="Fee-on-transfer token breaks SafeERC20 accounting in the vault.",

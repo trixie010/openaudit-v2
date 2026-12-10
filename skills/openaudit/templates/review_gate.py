@@ -242,6 +242,18 @@ _CENTRAL = re.compile(
     r"centraliz|privileged role|owner can",
     re.I,
 )
+# "owner can" is ambiguous: the contract owner is privileged, but an NFT/token
+# holder burning or transferring their own asset is not. A holder action that
+# harms a third party (e.g. burn reduces the original minter's allocation) is a
+# user-vs-user griefing path, not an admin-config claim.
+_HOLDER_ACTOR = re.compile(
+    r"\b(?:token|nft|erc-?721|erc-?1155)\s+owners?\b|\bcurrent\s+owner\b",
+    re.I,
+)
+_HOLDER_ACTION = re.compile(
+    r"\b(?:burn|transfer|sell|list|forge|nuke|merge|redeem)\w*",
+    re.I,
+)
 _UNPRIV = re.compile(
     r"steal|theft|drain|insolven|anyone can|permissionless|unprivileged|any user",
     re.I,
@@ -344,6 +356,20 @@ def mechanism_match(c, known_text):
     return any(a in low for a in anchors)
 
 
+def _holder_griefing(c):
+    """True when a token holder's own-asset action harms a third party.
+
+    Such a path needs no protocol-admin role, so the centralization hold is the
+    wrong bucket; let the harm/scope/evidence gates judge it instead.
+    """
+    hay = _quality_hay(c)
+    if not (_HOLDER_ACTOR.search(hay) and _HOLDER_ACTION.search(hay)):
+        return False
+    if not (_VICTIM.search(hay) and _CONSEQUENCE.search(hay)):
+        return False
+    return not re.search(r"\bonly\s+(?:the\s+)?(?:owner|admin)\b", hay, re.I)
+
+
 def check_quality(c, poc_backed=False):
     hay = _quality_hay(c)
     reasons = []
@@ -351,7 +377,8 @@ def check_quality(c, poc_backed=False):
         reasons.append(
             "generic-hygiene claim (token/config robustness) - needs an unprivileged "
             "theft/insolvency PoC before it is submission-grade")
-    elif _CENTRAL.search(hay) and not _UNPRIV.search(hay):
+    elif (_CENTRAL.search(hay) and not _UNPRIV.search(hay)
+          and not _holder_griefing(c)):
         reasons.append(
             "admin-config/centralization claim - needs an unprivileged impact path")
     elif _SYMPTOM_ONLY.search(hay) and not _VALUE_IMPACT.search(hay):

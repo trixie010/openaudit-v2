@@ -670,7 +670,13 @@ the finding agents) per finding batch whose only job is refutation:
    in_scope=true** (out-of-scope functions are context, never duties); any in-scope manifest
    function lacking a row is re-queued to a fresh agent (this closes the skimming gap).
    Any ledger/inventory row that still names an out-of-scope file is auto-stamped
-   `REFUTED - SCOPE.md (<line>) file out of program scope` before counting. ALSO
+   `REFUTED - SCOPE.md (<line>) file out of program scope` before counting.
+   EXCEPTION - dependent out-of-scope impact: when the root-cause call is in an
+   in-scope contract but the loss lands in an out-of-scope contract (e.g. an
+   in-scope `burn` reduces an out-of-scope `Airdrop` allocation), keep the row as
+   a LEAD against the in-scope call site. Keep the out-of-scope file out of
+   discovery duties, but do not discard a loss it receives from an in-scope
+   trigger; frame the scope question for triage instead of auto-refuting. ALSO
    merge and audit the KB ledger: run
    `python3 skills/openaudit/templates/kb_kritt_merge.py --workspace out/{slug} --pipelines <comma-list> --check`.
    The merge script is the ONLY writer of kb/kritt.md; `--check` must be green (ZERO rows
