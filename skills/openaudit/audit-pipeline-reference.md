@@ -222,13 +222,20 @@ type; they are independent of the AI checklists. Write results to
    Typical smells: `pool.burn(...)` followed by a transfer with no min check;
    `collect(type(uint128).max, type(uint128).max)`; swaps with `amountLimit = 0`; a `deadline`
    argument that is never compared to `block.timestamp`.
+   Treat a payout from a shared pot (`nuke`/`claim`/`redeem`/`withdraw` where the amount is
+   `poolBalance * factor`) as market-dependent even when no AMM is in scope: another user can
+   change the pool balance between sign and execution. Missing caller-supplied `minOut` and a
+   deadline is a finding (Medium when the loss is repeatable; Low only when the amount is a
+   documented fixed formula independent of live balance).
 2. **Documentation-vs-code parity.** Read every README/NatSpec/whitepaper/docs link in scope and
    list each promised feature or guarantee; grep the code for each. Missing or contradictory
    implementation is a finding (e.g. docs say the token is burnable but there is no `burn`;
    docs say pausable but no pause path; docs say fee <= X but the setter is unbounded; docs claim
    immutable/renounced ownership but an admin remains). Severity follows the program impact
-   table - spec-only divergence with no fund impact is Low/QA, so report it without inflating.
-   Include token-standard expectations (`burn`/`burnFrom`, `permit`), upgradeability claims, and
+   table: cosmetic-only divergence (event text, unused variable, explicitly aspirational doc)
+   is Low/QA; a promised property whose violation changes supply, price, claim size, liveness,
+   or game parameters is at least Medium even when no on-chain consumer enforces it. Do not
+   close the latter as a checked-clean row. Include token-standard expectations (`burn`/`burnFrom`, `permit`), upgradeability claims, and
    documented caps/limits. For every documented role or permission, also open the function and
    cite the enforcing modifier/`require` plus every writer of the role mapping: a docs/comment
    claim the code does not enforce - or a role that anyone can initialize or grant - is an
@@ -252,12 +259,21 @@ type; they are independent of the AI checklists. Write results to
    counter reset preserve cardinality at rollover, and is the zero/duplicate case treated as
    valid? Typical smells: a sentinel written only by the early batches; a reset that zeroes a
    count shared with pre-existing children; `>`/`>=` around the max; a "first one wins" loop
-   that can settle twice.
+   that can settle twice. Also test same-input derivation (repeated forging with the same
+   parent pair produces the same average entropy; two mints from the same seed) and sequence
+   capacity: compare the PRNG/entropy cursor cycle (`slots * valuesPerSlot`) with the planned
+   supply (`maxEpochs * perEpochCap`). A shorter cycle reuses values and breaks a
+   unique-per-token promise even when each individual mint is unique within its epoch.
+   If a guard rejects a sentinel in a packed/random value, check the granularity: guarding the
+   packed slot does not prevent the sentinel in a later slice.
 6. **Epoch/rollover boundaries.** For every generation/round/period/phase transition, check all
    triggers (mint vs forge vs admin poke vs timestamp) apply the same checks, that state written
    before the increment is not erased, that price/cap/counters follow the documented progression,
    and that the transition is reachable exactly once. Exercise the `max-1`, `max`, `max+1`
    boundary - most off-by-one and lost-child bugs live there.
+   Add transfer-clock coupling: if a maturity/cooldown clock is `lastTransferredTimestamp` or
+   similar, test sale -> cancel -> protected action; an escrow round-trip that resets the clock
+   can DoS nuke/claim for the full maturity period.
 
 ### Pipeline 8.6: Accounting-first pass (optional, high leverage)
 Adapted from 0xSimao's `evm-cortex` (MIT) - <https://github.com/0xSimao/evm-cortex>.
@@ -278,7 +294,25 @@ that can leave without the matching total update.
    can withdraw more than they put in while a later user is left with a loss, that is the
    exploit shape. Check donation, direct transfer, fee-on-transfer, and rebasing behavior.
 5. **Rounding direction.** For every division/multiplication, check the direction favors the
-   protocol, not the user, and that a zero/1-wei state cannot be weaponized.
+   protocol, not the user, and that a zero/1-wei state cannot be weaponized. Also check division
+   order: dividing before multiplying (e.g. days before a rate) discards precision; a
+   protocol-favouring floor can still underpay users materially. Compare the integer result to
+   the exact rational.
+6. **Percentage semantics.** If a parameter named a cut/fee/share is documented as a percentage
+   (10 means 10%), `x / feeParam` is not that percentage: p=10 happens to give 10%, but p=20
+   gives 5% and p=5 gives 20%. Use `x * feeParam / 100` (or bps). Test the default and at least
+   two changed values; a wrong split is a finding, not rounding.
+7. **Defaults vs documented targets.** Compare every default constant (maturity, price
+   increment, fee, multiplier) with the docs/whitepaper target. A default that makes a
+   documented mechanic inert or 100x slower is a finding. Check that every variable the mechanic
+   depends on is actually set by the constructor/deploy path, not assumed to be set later.
+8. **External-call ordering.** In claim/withdraw paths, update `rewardDebt`/`pending`/
+   checkpoints BEFORE the external transfer. A callback that re-enters the accounting can
+   advance `totalRewardDebt` between the pending calculation and the post-call checkpoint,
+   wiping the caller's just-accrued share; flag any post-call checkpoint write.
+9. **Exit / locked funds.** Ask who can withdraw the last unit and whether a state exists with
+   a positive balance and no caller able to claim it (all tokens burned, no eligible NFT, no
+   owner sweep). A documented claim path that can strand the pot is a finding.
 
 Write `{output_dir}/accounting-first.md` with one row per path and the invariant it can break.
 
@@ -327,6 +361,14 @@ and the accounting pass most often miss.
 8. **Cross-feed, blind-safe.** Cross-reference Category A static output and the KB graphs
    (`cs_state` slot writers, `dependency-map.md`) for writes the source read missed. Do NOT read
    other Category B reports or candidates during Step 5 - that cross-feed happens at Step 5.5.
+9. **Transfer-clock coupling.** Map every timestamp used as a maturity/cooldown clock and every
+   path that writes it (mint, transfer, escrow, cancel, forge). If a routine escrow/cancel
+   resets the clock, the protected action is DoS'd for the full period; report the sequence, not
+   just the field.
+10. **Initialization readiness.** For every external input/oracle/entropy array, check whether
+    the consumer can read before the producer's initialization completes. A zero/default read
+    that mints, burns, or prices is a finding; do not assume the deploy script orders it
+    correctly.
 
 Write `{output_dir}/state-inconsistency.md` with the dependency map, the mutation matrix, and
 one row per desync candidate in the canonical schema (`source_pipeline=state-inconsistency`):

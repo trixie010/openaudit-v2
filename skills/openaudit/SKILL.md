@@ -324,16 +324,29 @@ Only the Category C execution differs between modes.
 **CROSS-CUTTING CHECKS (mandatory, every target, every mode)**: also run Pipeline 8.5's six
 generic passes and record them in `out/{slug}/reports/cross-cutting.md` - (a) slippage/deadline
 bounds on every pool/market-dependent call (`burn`/`collect`/`mint`/`swap`/`add`/`remove`,
-`liquidate`/`redeem`/`withdraw`), (b) documentation-vs-code parity (documented
-burnable/pausable/caps/fees/roles/upgradeability), (c) branch parity (alternate/privileged
-branches must keep the main path's remainder/fee/validation invariants), (d) dual
-set-membership (approve/disapprove, allow/deny, add/remove must reject the opposite membership
-and be idempotent), (e) uniqueness/cardinality invariants (exactly-one sentinels such as a
-per-generation "golden god", unique nullifiers, duplicate-mint paths, zero-winner cases), and
-(f) epoch rollover boundaries (every path that advances a generation/round/period - mint vs
-forge vs admin - preserves price, cap, counters and pre-existing children; check `==` vs `>=`
-and pre/post-increment writes). They are cheap and repeatedly produce contest findings that
-coding-only review misses. Accounting-heavy targets (vault, AMM, lending, staking, bridge,
+`liquidate`/`redeem`/`withdraw`) AND on every payout from a shared pot (nuke/claim/redeem) where
+the amount is computed from live balance and the caller cannot set a min-out, (b)
+documentation-vs-code parity (documented burnable/pausable/caps/fees/roles/upgradeability), (c)
+branch parity (alternate/privileged branches must keep the main path's remainder/fee/validation
+invariants), (d) dual set-membership (approve/disapprove, allow/deny, add/remove must reject the
+opposite membership and be idempotent), (e) uniqueness/cardinality invariants (exactly-one
+sentinels such as a per-generation "golden god", unique nullifiers, duplicate-mint paths,
+zero-winner cases, same-input derived values such as repeated forging with identical parents,
+and PRNG/entropy cycle capacity vs planned supply), and (f) epoch rollover boundaries (every
+path that advances a generation/round/period - mint vs forge vs admin - preserves price, cap,
+counters and pre-existing children; check `==` vs `>=` and pre/post-increment writes) plus
+maturity/transfer clocks (which escrow, sale, or cancel path resets the timestamp that gates a
+nuke/claim). They are cheap and repeatedly produce contest findings that coding-only review
+misses.
+
+Write a **documented-invariant register** as part of the 8.5 artifact: list each promised
+property (exactly one golden god per epoch, pause available, token burnable, maturity/price/fee
+schedule, generation cap) with the doc quote and the code anchor. A property that the code
+violates is a finding; it cannot be closed as a "checked-clean" row because no on-chain consumer
+enforces it. The assisted TraitForge validation showed 12 of 15 missed roots were seen and
+dismissed this way - the probes worked, the severity filter did not.
+
+Accounting-heavy targets (vault, AMM, lending, staking, bridge,
 escrow) should also run Pipeline 8.6's accounting-first money-map pass and write
 `out/{slug}/reports/accounting-first.md`, plus Pipeline 8.7's state-inconsistency pass
 (coupled-state map, mutation matrix, parallel-path diff, masking-code detection) and write
@@ -739,6 +752,27 @@ the finding agents) per finding batch whose only job is refutation:
     asserting the impact outranks any agent opinion on exploitability AND severity. If
     `corpus_context` is populated on a candidate, weigh it as corroborating context, not as
     independent proof - the target citation requirement still applies.
+
+    **Documented-invariant rule (assisted-TraitForge regression):** when a README/NatSpec/
+    whitepaper promises a property (exactly one golden god per generation, pause/unpause
+    available, token burnable, maturity schedule, generation/token cap, fee percentage), a code
+    path that violates it is at least Medium when it changes supply, price, claim size, liveness,
+    or a token's game parameters. "No on-chain consumer enforces it" and "the owner can fix the
+    deploy config" do not make it QA. QA is only for cosmetic divergence (event text, unused
+    variable, explicitly aspirational doc).
+
+    **Percentage/divisor rule:** if a parameter named `taxCut`/`fee`/`share` is documented as a
+    percentage (10 means 10%), `x / p` is not that percentage: p=10 happens to give 10%, but
+    p=20 gives 5% and p=5 gives 20%. Use `x * p / 100` (or bps). Test the default and at least
+    two non-default values; a wrong split is a finding, not rounding.
+
+    **Default-parameter rule:** if a documented mechanic depends on a variable that defaults to
+    zero and no constructor/deploy path sets it, report it. Do not assume a post-deploy owner
+    transaction the repo does not perform.
+
+    **Shared-fund redemption rule:** a `nuke`/`claim`/`redeem` payout computed from a live pooled
+    balance is a slippage surface even with no AMM. If the caller cannot set a min-out or
+    deadline, report it; do not dismiss it as "the amount is protocol-computed".
 
 8. EXECUTION SKEPTIC PASS (§8, after §7): for every finding at `confirmed-*`, run the
    fresh-context skeptic from the evidence-discipline block (blind to the finder's chain),
