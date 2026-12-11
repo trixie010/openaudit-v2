@@ -275,6 +275,13 @@ type; they are independent of the AI checklists. Write results to
    similar, test sale -> cancel -> protected action; an escrow round-trip that resets the clock
    can DoS nuke/claim for the full maturity period.
 
+**Dismissal standard for the 8.5 artifact:** every `checked-clean` row must cite the exact code
+line(s) that make the attack impossible. "No on-chain consumer", "the admin can fix it", "the
+docs say X", "the deploy script does Y", "protocol-favouring", and "no AMM" are hold-open
+reasons, not clean rows. If no enforcing line exists, the row is a candidate (default promote).
+The 12 TraitForge dismissals are the regression fixture: 11 promote, 1 hold-open, 0 valid. A
+named-and-cleared root is a **promotion miss**, not a discovery miss; record it as such.
+
 ### Pipeline 8.6: Accounting-first pass (optional, high leverage)
 Adapted from 0xSimao's `evm-cortex` (MIT) - <https://github.com/0xSimao/evm-cortex>.
 Run when the target tracks user balances/shares/debt or holds pooled assets (vault, AMM,

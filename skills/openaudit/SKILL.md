@@ -346,6 +346,14 @@ violates is a finding; it cannot be closed as a "checked-clean" row because no o
 enforces it. The assisted TraitForge validation showed 12 of 15 missed roots were seen and
 dismissed this way - the probes worked, the severity filter did not.
 
+**Dismissal rule (all 8.5/8.6/8.7 artifacts):** a `checked-clean` row is valid only if it
+cites the exact code line(s) that make the attack impossible. "No on-chain consumer", "the
+admin can fix it", "the docs say X", "the deploy script does Y", "protocol-favouring", and
+"no AMM" are **hold-open** reasons, not clean rows. If no enforcing line exists, the row is a
+candidate (default promote) and gets a code anchor or a PoC. The 12 TraitForge dismissals are
+the regression fixture: 11 promote, 1 hold-open, 0 valid. A dismissed root that was named and
+cleared is a promotion miss, not a discovery miss; track it separately from not-found roots.
+
 Accounting-heavy targets (vault, AMM, lending, staking, bridge,
 escrow) should also run Pipeline 8.6's accounting-first money-map pass and write
 `out/{slug}/reports/accounting-first.md`, plus Pipeline 8.7's state-inconsistency pass
