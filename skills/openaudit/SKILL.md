@@ -353,6 +353,8 @@ admin can fix it", "the docs say X", "the deploy script does Y", "protocol-favou
 candidate (default promote) and gets a code anchor or a PoC. The 12 TraitForge dismissals are
 the regression fixture: 11 promote, 1 hold-open, 0 valid. A dismissed root that was named and
 cleared is a promotion miss, not a discovery miss; track it separately from not-found roots.
+Lint the ledger with `python templates/dismissal_lint.py out/{slug}/reports/dismissal-ledger.csv`;
+a `valid` row without a `.sol:line` anchor or with a forbidden reason exits nonzero.
 
 Accounting-heavy targets (vault, AMM, lending, staking, bridge,
 escrow) should also run Pipeline 8.6's accounting-first money-map pass and write
