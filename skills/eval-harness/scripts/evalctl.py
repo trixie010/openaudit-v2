@@ -867,6 +867,168 @@ def cmd_misses(args):
     return 0
 
 
+def cmd_funnel(args):
+    """Two-stage recovery funnel for missed roots.
+
+    The blind score only answers "was the root in the final H/M set". This
+    splits the loss into two stages:
+
+      surface    - the mechanism appeared at all (any severity, even dismissed)
+      promotion  - the surfaced root became an H/M candidate with an anchor/PoC
+
+    Surface is a human/ledger judgment: a cosine-near row is a shortlist, not
+    evidence the root was understood. The input is a CSV with:
+      gt_id, severity, surfaced, promoted_raw, promoted, poc, anchor
+    where the four flags are 0/1. `promoted_raw` is the pre-audit severity
+    filter, `promoted` is after re-adjudication.
+
+    Diagnostic only: never changes score.json and never backfills candidates.
+    """
+    slug = slug_base(args.slug)
+    wd = workdir_for(args)
+    ledger = Path(args.ledger).expanduser()
+    if not ledger.exists():
+        log(f"[funnel] ledger not found: {ledger}")
+        return 1
+    with ledger.open(newline="", encoding="utf-8", errors="replace") as fh:
+        rows = list(csv.DictReader(fh))
+    if not rows:
+        log("[funnel] empty ledger")
+        return 1
+
+    required = ("gt_id", "severity", "surfaced", "promoted_raw", "promoted", "poc", "anchor")
+    missing = [k for k in required if k not in (rows[0] or {})]
+    if missing:
+        log("[funnel] ledger missing column(s): " + ", ".join(missing))
+        return 1
+
+    def flag(row, key):
+        v = (row.get(key) or "").strip().lower()
+        if v in ("1", "yes", "true", "y"):
+            return 1
+        if v in ("0", "no", "false", "n", ""):
+            return 0
+        raise ValueError(f"{row.get('gt_id','?')}: {key}={v!r} is not 0/1")
+
+    records = []
+    errors = []
+    for row in rows:
+        gid = (row.get("gt_id") or "?").strip()
+        try:
+            surfaced = flag(row, "surfaced")
+            promoted_raw = flag(row, "promoted_raw")
+            promoted = flag(row, "promoted")
+            poc = flag(row, "poc")
+        except ValueError as exc:
+            errors.append(str(exc))
+            continue
+        sev = (row.get("severity") or "").strip()
+        anchor = (row.get("anchor") or "").strip()
+        if surfaced == 0 and (promoted_raw or promoted or poc):
+            errors.append(f"{gid}: promoted/poc set without surface")
+        if promoted and not anchor:
+            errors.append(f"{gid}: promoted row has no anchor")
+        if promoted and surfaced == 0:
+            errors.append(f"{gid}: promoted row was not surfaced")
+        if poc and not promoted:
+            errors.append(f"{gid}: poc row was not promoted")
+        records.append({
+            "gt_id": gid, "severity": sev, "surfaced": surfaced,
+            "promoted_raw": promoted_raw, "promoted": promoted, "poc": poc,
+            "anchor": anchor,
+        })
+    if errors:
+        for err in errors:
+            log(f"[funnel] ERROR {err}")
+        return 1
+
+    total = len(records)
+    surfaced = sum(r["surfaced"] for r in records)
+    promoted_raw = sum(r["promoted_raw"] for r in records)
+    promoted = sum(r["promoted"] for r in records)
+    poc = sum(r["poc"] for r in records)
+
+    def rate(n, d):
+        return (n / d) if d else None
+
+    def pct(v):
+        return "n/a" if v is None else f"{v * 100:.0f}%"
+
+    by_sev = {}
+    for sev in ("High", "Medium"):
+        idx = [r for r in records if r["severity"] == sev]
+        by_sev[sev] = {
+            "total": len(idx),
+            "surfaced": sum(r["surfaced"] for r in idx),
+            "promoted_raw": sum(r["promoted_raw"] for r in idx),
+            "promoted": sum(r["promoted"] for r in idx),
+            "poc": sum(r["poc"] for r in idx),
+        }
+
+    result = {
+        "slug": slug,
+        "ledger": str(ledger),
+        "total": total,
+        "surfaced": surfaced,
+        "promoted_raw": promoted_raw,
+        "promoted": promoted,
+        "poc": poc,
+        "surface_rate": rate(surfaced, total),
+        "promotion_rate_raw": rate(promoted_raw, surfaced),
+        "promotion_rate": rate(promoted, surfaced),
+        "poc_rate": rate(poc, promoted),
+        "end_to_end_rate": rate(promoted, total),
+        "by_severity": by_sev,
+        "rows": records,
+    }
+
+    lines = [f"# Recovery funnel - {slug}", ""]
+    lines.append(f"Ledger: `{ledger}`  ")
+    lines.append("Stages: surface (mechanism appears) -> promotion (H/M with anchor/PoC).")
+    lines.append("")
+    lines.append("| Stage | Count | Rate |")
+    lines.append("|---|---|---|")
+    lines.append(f"| Answer-key roots | {total} | - |")
+    lines.append(f"| Surfaced | {surfaced} | {pct(result['surface_rate'])} of all |")
+    lines.append(f"| Promoted (pre-audit) | {promoted_raw} | {pct(result['promotion_rate_raw'])} of surfaced |")
+    lines.append(f"| Promoted (after re-adjudication) | {promoted} | {pct(result['promotion_rate'])} of surfaced |")
+    lines.append(f"| PoC-backed | {poc} | {pct(result['poc_rate'])} of promoted |")
+    lines.append(f"| End-to-end | {promoted} | {pct(result['end_to_end_rate'])} of all |")
+    lines.append("")
+    lines.append("| Severity | Total | Surfaced | Promoted raw | Promoted | PoC |")
+    lines.append("|---|---|---|---|---|---|")
+    for sev, s in by_sev.items():
+        if not s["total"]:
+            continue
+        lines.append(f"| {sev} | {s['total']} | {s['surfaced']} | {s['promoted_raw']} | {s['promoted']} | {s['poc']} |")
+    missed_surface = [r["gt_id"] for r in records if not r["surfaced"]]
+    if missed_surface:
+        lines.append("")
+        lines.append("Not surfaced: " + ", ".join(missed_surface) + ".")
+    dropped = [r["gt_id"] for r in records if r["surfaced"] and not r["promoted"]]
+    if dropped:
+        lines.append("")
+        lines.append("Surfaced but not promoted: " + ", ".join(dropped) + ".")
+    lines.append("")
+    lines.append("Diagnostic only: this file never changes `score.json`; missed roots are")
+    lines.append("regression targets, not backfills. A high assisted promotion rate does not")
+    lines.append("raise blind recall - the goal is fewer unanchored dismissals next run.")
+    lines.append("")
+
+    out = Path(args.out) if args.out else wd
+    if out.suffix == ".md":
+        md_path, json_path = out, out.with_suffix(".json")
+    else:
+        out.mkdir(parents=True, exist_ok=True)
+        md_path, json_path = out / "funnel.md", out / "funnel.json"
+    md_path.write_text("\n".join(lines), encoding="utf-8")
+    json_path.write_text(json.dumps(result, indent=2), encoding="utf-8")
+    print("\n".join(lines))
+    log(f"[funnel] surface={surfaced}/{total} raw={promoted_raw}/{surfaced} "
+        f"promoted={promoted}/{surfaced} poc={poc}/{promoted} -> {md_path}")
+    return 0
+
+
 def cmd_blind(args):
     slug = slug_base(args.slug)
     wd = workdir_for(args)
@@ -937,6 +1099,14 @@ def main():
     mi.add_argument("--floor", type=float, default=0.10,
                     help="cosine floor for 'surfaced-adjacent' (diagnostic, default 0.10)")
     mi.set_defaults(func=cmd_misses)
+
+    fn = sub.add_parser("funnel", help="two-stage surfaced/promoted recovery funnel from a ledger")
+    fn.add_argument("slug")
+    fn.add_argument("--workdir")
+    fn.add_argument("--ledger", required=True,
+                    help="CSV: gt_id,severity,surfaced,promoted_raw,promoted,poc,anchor")
+    fn.add_argument("--out", help="output dir or .md path (default: workdir)")
+    fn.set_defaults(func=cmd_funnel)
 
     bl = sub.add_parser("baseline", help="pin the current score.json as the regression baseline")
     bl.add_argument("slug")

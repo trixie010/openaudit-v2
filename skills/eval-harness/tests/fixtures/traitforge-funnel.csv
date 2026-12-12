@@ -1,0 +1,16 @@
+gt_id,severity,surfaced,promoted_raw,promoted,poc,anchor,note
+H-03,High,1,0,1,1,contracts/NukeFund/NukeFund.sol:41,surfaced then dismissed as 1 wei; promoted after audit
+M-01,Medium,1,0,1,1,contracts/EntropyGenerator/EntropyGenerator.sol:103,deployment-window assumption; held on submission
+M-02,Medium,1,0,1,1,contracts/NukeFund/NukeFund.sol:153,surfaced then dismissed on the per-burn cap
+M-03,Medium,0,0,0,0,,not recognized in any assisted pass
+M-04,Medium,1,0,1,1,contracts/TraitForgeNft/TraitForgeNft.sol:202,surfaced then dismissed as "no AMM"
+M-05,Medium,1,0,1,1,contracts/EntropyGenerator/EntropyGenerator.sol:56,surfaced then dismissed with a whole-word guard
+M-06,Medium,1,0,1,1,contracts/TraitForgeNft/TraitForgeNft.sol:345,surfaced then dismissed for "no on-chain consumer"
+M-09,Medium,1,0,1,1,contracts/EntropyGenerator/EntropyGenerator.sol:84,surfaced then dismissed as informational
+M-10,Medium,1,0,1,1,contracts/NukeFund/NukeFund.sol:118,surfaced then dismissed as protocol-favouring
+M-11,Medium,0,0,0,0,,adjacent only
+M-12,Medium,0,0,0,0,,adjacent only
+M-13,Medium,1,0,1,1,contracts/TraitForgeNft/TraitForgeNft.sol:186,surfaced then dismissed as dead code/docs
+M-15,Medium,1,0,1,1,contracts/TraitForgeNft/TraitForgeNft.sol:378,surfaced then dismissed as "the hook holds"
+M-16,Medium,1,0,1,1,contracts/NukeFund/NukeFund.sol:153,surfaced then dismissed as protocol-computed
+M-19,Medium,1,0,1,1,contracts/EntropyGenerator/EntropyGenerator.sol:206,surfaced then dismissed as informational

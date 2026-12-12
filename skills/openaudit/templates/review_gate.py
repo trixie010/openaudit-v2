@@ -242,6 +242,18 @@ _CENTRAL = re.compile(
     r"centraliz|privileged role|owner can",
     re.I,
 )
+# "pause" can describe two opposite findings: a privileged actor who CAN pause
+# (centralization) or a protocol where pause/unpause is MISSING/inaccessible
+# (capability parity). The second is not an admin-config claim, so it must not
+# be parked by the centralization hold.
+_CAPABILITY_ABSENCE = re.compile(
+    r"\b(?:no|none|missing|absent|without|inaccessible)\b[^.]{0,80}"
+    r"\b(?:pause|unpause|pausable)\b|"
+    r"\b(?:pause|unpause|pausable)\b[^.]{0,80}"
+    r"\b(?:missing|absent|inaccessible|not\s+(?:exposed|implemented|callable))\b|"
+    r"\b(?:cannot|can't|unable\s+to)\s+(?:be\s+)?paused?\b",
+    re.I,
+)
 # "owner can" is ambiguous: the contract owner is privileged, but an NFT/token
 # holder burning or transferring their own asset is not. A holder action that
 # harms a third party (e.g. burn reduces the original minter's allocation) is a
@@ -278,10 +290,11 @@ _VICTIM = re.compile(
 _CONSEQUENCE = re.compile(
     r"\b(lose[s]?|lost|loss|stolen|steals?|theft|drains?|drained|insolven\w*|"
     r"undercollateral\w*|freez\w*|frozen|lock\w*|brick\w*|halt\w*|revert\w*|"
-    r"deprived|overpay\w*|underpay\w*|extract\w*|withdraw\w*\s+more|"
+    r"deprived|overpay\w*|underpay\w*|overpaid|underpaid|extract\w*|withdraw\w*\s+more|"
     r"less than|worth less|value loss|funds?\s+(?:are\s+|is\s+)?(?:lost|at risk)|"
     r"unable\s+to\s+(?:withdraw|redeem|repay|unstake|claim|transfer)|"
     r"cannot\s+(?:withdraw|redeem|repay|unstake|claim|transfer)|"
+    r"no\s+emergency\s+(?:stop|pause)|cannot\s+be\s+paused|"
     r"inflat\w*|dilut\w*|impaired|denial[- ]of[- ]service|permanently\s+(?:brick\w*|halt\w*|disable\w*))\b",
     re.I,
 )
@@ -312,7 +325,7 @@ def is_dos_exception(c):
     hay = _quality_hay(c)
     if not (_PERSISTENT.search(hay) and _CORE_LIFECYCLE.search(hay)):
         return False
-    if _CENTRAL.search(hay) and not _UNPRIV.search(hay):
+    if _CENTRAL.search(hay) and not _UNPRIV.search(hay) and not _CAPABILITY_ABSENCE.search(hay):
         return False
     return True
 
@@ -378,7 +391,8 @@ def check_quality(c, poc_backed=False):
             "generic-hygiene claim (token/config robustness) - needs an unprivileged "
             "theft/insolvency PoC before it is submission-grade")
     elif (_CENTRAL.search(hay) and not _UNPRIV.search(hay)
-          and not _holder_griefing(c)):
+          and not _holder_griefing(c)
+          and not _CAPABILITY_ABSENCE.search(hay)):
         reasons.append(
             "admin-config/centralization claim - needs an unprivileged impact path")
     elif _SYMPTOM_ONLY.search(hay) and not _VALUE_IMPACT.search(hay):

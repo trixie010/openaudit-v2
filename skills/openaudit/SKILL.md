@@ -357,7 +357,8 @@ Lint the ledger with `python templates/dismissal_lint.py out/{slug}/reports/dism
 a `valid` row without a `.sol:line` anchor or with a forbidden reason exits nonzero.
 Promotion is not the end: all 12 rows were PoC'd, and the assisted union reached
 88% recall / 76% PoC-backed. Quote that only as a promotion ceiling; the blind run
-stayed at 40% / 28%.
+stayed at 40% / 28%. Use `evalctl.py funnel` to separate surface from promotion;
+success on the next run is fewer unanchored dismissals, not a higher assisted score.
 
 Accounting-heavy targets (vault, AMM, lending, staking, bridge,
 escrow) should also run Pipeline 8.6's accounting-first money-map pass and write

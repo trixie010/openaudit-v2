@@ -65,6 +65,7 @@ Outputs, under `--workdir`:
 | `baseline.json` | pinned score to regress against (from `evalctl.py baseline`) |
 | `scorecard.md` | human scorecard (missed GT, FPs, duplicates) |
 | `missed-roots.md` | unmatched roots + nearest produced row (from `evalctl.py misses`) |
+| `funnel.md` / `funnel.json` | surfaced vs promoted recovery stages (from `evalctl.py funnel`) |
 | `BLIND_BRIEF.md` | scope + rules handed to the audit run |
 
 ## Regression gate (run before AND after every pipeline change)
@@ -102,6 +103,30 @@ a shortlist for inspection, not evidence the root was found; confirm with the
 code anchor or judge. A root with no near row is a discovery gap; a
 cosine-near root may still be a referee/PoC gap. Missed roots are regression
 targets, never backfilled into the frozen set.
+
+### Two-stage recovery funnel
+
+Recall alone hides whether a miss was discovery or promotion. After a run, write
+a surfacing ledger and score the two stages separately:
+
+```bash
+python scripts/evalctl.py funnel 2024-07-reserve \
+  --workdir ~/openaudit/eval-runs/2024-07-reserve \
+  --ledger skills/eval-harness/tests/fixtures/traitforge-funnel.csv
+```
+
+The ledger columns are `gt_id,severity,surfaced,promoted_raw,promoted,poc,anchor`.
+`surfaced` means the mechanism appeared at all, even if dismissed; it is a
+human/ledger judgment, not a cosine score. `promoted_raw` is the pre-audit H/M
+filter and `promoted` is after re-adjudication. A promoted row without an anchor
+is rejected, and `promoted=1` requires `surfaced=1`. The output reports surface
+rate, raw promotion rate, reviewed promotion rate, PoC rate and end-to-end rate,
+overall and per severity.
+
+The TraitForge fixture is the calibration point: **12/15 surfaced, 0/12 promoted
+raw, 12/12 promoted after audit, 12/12 PoC-backed**. Success on the next blind
+run is fewer unanchored dismissals at the same surface rate, not a higher
+assisted promotion number.
 
 Rules:
 - **Never baseline a run you have not reviewed.** A bad run pinned as "good" turns the gate into

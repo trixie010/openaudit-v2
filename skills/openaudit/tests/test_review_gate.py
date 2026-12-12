@@ -75,6 +75,16 @@ class QualityGateTests(unittest.TestCase):
         reasons = review_gate.check_quality(c)
         self.assertTrue(any("admin-config" in r for r in reasons), reasons)
 
+    def test_missing_pause_capability_is_not_admin_config(self):
+        c = candidate(
+            summary=(
+                "None of the six contracts exposes pause()/unpause(); the admin cannot "
+                "pause live mint/trade/nuke flows, so there is no emergency stop."
+            ),
+            vuln_type="pause-inaccessible",
+        )
+        self.assertEqual(review_gate.check_quality(c), [])
+
     def test_fee_on_transfer_stays_held(self):
         c = candidate(
             summary="Fee-on-transfer token breaks SafeERC20 accounting in the vault.",
@@ -116,6 +126,8 @@ class HarmGateTests(unittest.TestCase):
             "Users cannot batch-mint at all; the function is permanently impaired.",
             "All holders: an extra child NFT is minted, inflating supply and diluting claims.",
             "The boundary minter overpays 0.245 ETH for a new-generation token.",
+            "Nukers are underpaid because age truncation drops up to a day of accrual.",
+            "Users cannot pause an active exploit; the protocol has no emergency stop.",
         ]
         for harm in cases:
             self.assertEqual(review_gate.check_harm(candidate(harm=harm)), [], harm)
