@@ -283,6 +283,9 @@ The 12 TraitForge dismissals are the regression fixture: 11 promote, 1 hold-open
 named-and-cleared root is a **promotion miss**, not a discovery miss; record it as such.
 Lint the ledger with `python templates/dismissal_lint.py out/{slug}/reports/dismissal-ledger.csv`;
 a `valid` row without a `.sol:line` anchor or with a forbidden reason exits nonzero.
+All 12 promoted roots were then given passing Foundry PoCs. The assisted union scored
+88% recall / 76% PoC-backed; that is a promotion ceiling, not blind recall, and the blind
+run stayed at 40% / 28%.
 
 ### Pipeline 8.6: Accounting-first pass (optional, high leverage)
 Adapted from 0xSimao's `evm-cortex` (MIT) - <https://github.com/0xSimao/evm-cortex>.

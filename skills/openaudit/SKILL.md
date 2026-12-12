@@ -355,6 +355,9 @@ the regression fixture: 11 promote, 1 hold-open, 0 valid. A dismissed root that 
 cleared is a promotion miss, not a discovery miss; track it separately from not-found roots.
 Lint the ledger with `python templates/dismissal_lint.py out/{slug}/reports/dismissal-ledger.csv`;
 a `valid` row without a `.sol:line` anchor or with a forbidden reason exits nonzero.
+Promotion is not the end: all 12 rows were PoC'd, and the assisted union reached
+88% recall / 76% PoC-backed. Quote that only as a promotion ceiling; the blind run
+stayed at 40% / 28%.
 
 Accounting-heavy targets (vault, AMM, lending, staking, bridge,
 escrow) should also run Pipeline 8.6's accounting-first money-map pass and write
