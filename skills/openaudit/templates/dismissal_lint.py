@@ -8,7 +8,7 @@ Solidity line(s) that make the attack impossible. Category reasons such as
 refutations.
 
 The ledger is a CSV with at least:
-  gt_id, severity, title, claimed_refutation, anchor, verdict
+  finding_id (or gt_id/id), severity, title, claimed_refutation, anchor, verdict
 
 `verdict` is one of:
   promote   - the claimed refutation does not block the mechanism
@@ -16,7 +16,8 @@ The ledger is a CSV with at least:
   valid     - the anchor makes exploitation impossible (requires .sol:line)
 
 Exit code is 1 if any row is malformed or a "valid" row is unanchored /
-rests on a forbidden reason.
+rests on a forbidden reason, or if --target-root is given and a cited anchor
+does not exist in that tree.
 """
 import argparse
 import csv
@@ -29,38 +30,102 @@ VERDICTS = ("promote", "hold-open", "valid")
 FORBIDDEN = (
     "no on-chain consumer",
     "no onchain consumer",
+    "no consumer enforces",
+    "no consumer relies",
+    "no on-chain use",
+    "not consumed on-chain",
     "admin can fix",
     "admin can remediate",
+    "admin can resolve",
+    "admin can configure",
+    "owner can fix",
+    "owner can remediate",
+    "owner can resolve",
+    "owner can configure",
     "docs say",
     "the docs say",
     "documentation says",
+    "readme says",
     "deploy script",
     "deployment script",
+    "deployment ordering",
+    "deployment order",
+    "deploy ordering",
+    "deployer initializes",
+    "deployer sets",
     "protocol-favouring",
     "protocol favoring",
+    "protocol-favoring",
     "no amm",
+    "no pool",
     "dead code",
 )
-# One or more `path.sol:123` / `path.sol:123-456` anchors, comma-separated.
-ANCHOR_RE = re.compile(
-    r"[\w./-]+\.sol:\d+(?:-\d+)?(?:\s*,\s*[\w./-]+\.sol:\d+(?:-\d+)?)*",
-    re.IGNORECASE,
-)
-REQUIRED = ("gt_id", "severity", "title", "claimed_refutation", "verdict")
+# `path.sol:123` / `path.sol:123-456` anchors (comma/semicolon/space separated).
+ANCHOR_RE = re.compile(r"[\w./-]+\.sol:\d+(?:-\d+)?", re.IGNORECASE)
+REQUIRED = ("severity", "title", "claimed_refutation", "verdict")
+ID_FIELDS = ("finding_id", "gt_id", "id")
 
 
-def validate_row(row):
+def row_id(row):
+    for key in ID_FIELDS:
+        value = (row.get(key) or "").strip()
+        if value:
+            return value
+    return ""
+
+
+def _check_anchors(gid, anchor, target_root):
+    """Verify every .sol:line anchor resolves to a real line under target_root."""
+    errors = []
+    root = Path(target_root).expanduser().resolve()
+    for m in ANCHOR_RE.finditer(anchor):
+        token = m.group(0)
+        rel, span = token.rsplit(":", 1)
+        start_s, _, end_s = span.partition("-")
+        start = int(start_s)
+        end = int(end_s) if end_s else start
+        target = (root / rel).resolve()
+        try:
+            target.relative_to(root)
+        except ValueError:
+            errors.append(f"{gid}: anchor escapes target root: {token}")
+            continue
+        if not target.is_file():
+            errors.append(f"{gid}: anchor not found under target root: {token}")
+            continue
+        try:
+            with target.open(encoding="utf-8", errors="replace") as fh:
+                line_count = sum(1 for _ in fh)
+        except OSError as exc:
+            errors.append(f"{gid}: cannot read anchor {token}: {exc}")
+            continue
+        if start < 1 or start > line_count:
+            errors.append(
+                f"{gid}: anchor line out of range ({line_count} lines): {token}"
+            )
+        elif end < start:
+            errors.append(f"{gid}: anchor range is reversed: {token}")
+        elif end > line_count:
+            errors.append(
+                f"{gid}: anchor end line out of range ({line_count} lines): {token}"
+            )
+    return errors
+
+
+def validate_row(row, target_root=None):
     """Return a list of human-readable errors for one ledger row."""
     errors = []
     missing = [k for k in REQUIRED if not (row.get(k) or "").strip()]
+    if not row_id(row):
+        missing.insert(0, "finding_id/gt_id")
     if missing:
         errors.append("missing field(s): " + ", ".join(missing))
         return errors
 
-    gid = row["gt_id"].strip()
+    gid = row_id(row)
     verdict = row["verdict"].strip().lower()
     refutation = row["claimed_refutation"].strip()
-    anchor = row["anchor"].strip()
+    anchor = (row.get("anchor") or "").strip()
 
     if verdict not in VERDICTS:
         errors.append(f"{gid}: verdict must be one of {', '.join(VERDICTS)}")
@@ -77,10 +142,12 @@ def validate_row(row):
             errors.append(
                 f"{gid}: forbidden refutation reason(s): " + ", ".join(hits)
             )
+    if target_root and anchor:
+        errors.extend(_check_anchors(gid, anchor, target_root))
     return errors
 
 
-def lint(path):
+def lint(path, target_root=None):
     """Return (counts, violations) for a dismissal-ledger CSV."""
     path = Path(path)
     with path.open(newline="", encoding="utf-8", errors="replace") as fh:
@@ -90,23 +157,30 @@ def lint(path):
     )
     violations = []
     for r in rows:
-        errs = validate_row(r)
+        errs = validate_row(r, target_root=target_root)
         if errs:
-            violations.append((r.get("gt_id", "?"), errs))
+            violations.append((row_id(r) or "?", errs))
     return counts, violations
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("ledger", help="dismissal-ledger CSV")
+    ap.add_argument(
+        "--target-root",
+        help="target source root; verify every .sol:line anchor exists in it",
+    )
     args = ap.parse_args(argv)
 
     path = Path(args.ledger).expanduser()
     if not path.exists():
         print(f"dismissal-lint: no such file: {path}", file=sys.stderr)
         return 2
+    if args.target_root and not Path(args.target_root).expanduser().is_dir():
+        print(f"dismissal-lint: no such target root: {args.target_root}", file=sys.stderr)
+        return 2
 
-    counts, violations = lint(path)
+    counts, violations = lint(path, target_root=args.target_root)
     total = sum(counts.values())
     summary = " ".join(f"{k}={counts[k]}" for k in VERDICTS)
     print(f"dismissal-lint: {total} rows | {summary}")

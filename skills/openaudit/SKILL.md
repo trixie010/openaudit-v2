@@ -326,7 +326,9 @@ generic passes and record them in `out/{slug}/reports/cross-cutting.md` - (a) sl
 bounds on every pool/market-dependent call (`burn`/`collect`/`mint`/`swap`/`add`/`remove`,
 `liquidate`/`redeem`/`withdraw`) AND on every payout from a shared pot (nuke/claim/redeem) where
 the amount is computed from live balance and the caller cannot set a min-out, (b)
-documentation-vs-code parity (documented burnable/pausable/caps/fees/roles/upgradeability), (c)
+documentation-vs-code parity (documented burnable/pausable/caps/fees/roles/upgradeability) and
+inherited-guard reachability (a live `whenNotPaused`/role gate needs an accessible control;
+missing pause/unpause is a finding, not dead code), (c)
 branch parity (alternate/privileged branches must keep the main path's remainder/fee/validation
 invariants), (d) dual set-membership (approve/disapprove, allow/deny, add/remove must reject the
 opposite membership and be idempotent), (e) uniqueness/cardinality invariants (exactly-one
@@ -337,7 +339,10 @@ path that advances a generation/round/period - mint vs forge vs admin - preserve
 counters and pre-existing children; check `==` vs `>=` and pre/post-increment writes) plus
 maturity/transfer clocks (which escrow, sale, or cancel path resets the timestamp that gates a
 nuke/claim). They are cheap and repeatedly produce contest findings that coding-only review
-misses.
+misses. At the top of `cross-cutting.md` record the trigger attestation
+`8.6: run | waived - <reason>`, `8.7: run | waived - <reason>`, `8.8: run | waived - <reason>`
+(waive only when the trigger in the pipeline reference does not match; a triggered pass is
+mandatory).
 
 Write a **documented-invariant register** as part of the 8.5 artifact: list each promised
 property (exactly one golden god per epoch, pause available, token burnable, maturity/price/fee
@@ -346,29 +351,38 @@ violates is a finding; it cannot be closed as a "checked-clean" row because no o
 enforces it. The assisted TraitForge validation showed 12 of 15 missed roots were seen and
 dismissed this way - the probes worked, the severity filter did not.
 
-**Dismissal rule (all 8.5/8.6/8.7 artifacts):** a `checked-clean` row is valid only if it
-cites the exact code line(s) that make the attack impossible. "No on-chain consumer", "the
-admin can fix it", "the docs say X", "the deploy script does Y", "protocol-favouring", and
-"no AMM" are **hold-open** reasons, not clean rows. If no enforcing line exists, the row is a
-candidate (default promote) and gets a code anchor or a PoC. The 12 TraitForge dismissals are
-the regression fixture: 11 promote, 1 hold-open, 0 valid. A dismissed root that was named and
-cleared is a promotion miss, not a discovery miss; track it separately from not-found roots.
-Lint the ledger with `python templates/dismissal_lint.py out/{slug}/reports/dismissal-ledger.csv`;
-a `valid` row without a `.sol:line` anchor or with a forbidden reason exits nonzero.
+**Dismissal rule (all 8.5/8.6/8.7 artifacts):** copy every `checked-clean`, QA-suppressed, or
+otherwise cleared row from those artifacts into `out/{slug}/reports/dismissal-ledger.csv`
+(columns: `finding_id` or `gt_id`, severity, title, claimed_refutation, anchor, verdict). A
+`checked-clean` row is valid only if it cites the exact code line(s) that make the attack
+impossible. "No on-chain consumer", "the admin can fix it", "the docs say X", "the deploy
+script does Y", "deployment ordering", "protocol-favouring", and "no AMM" are **hold-open**
+reasons, not clean rows. If no enforcing line exists, the row is a candidate (default promote)
+and gets a code anchor or a PoC. **Surface, do not self-filter:** every non-clean
+mechanism/finding row from 8.5/8.6/8.7 also goes into `candidates.csv` with its code anchor and
+proposed harm; the pass may set `severity_claim` but must not withhold a mechanism as "Low/QA"
+(the Step 5.5 referee assigns final severity). The 12 TraitForge dismissals are the regression
+fixture: 11 promote, 1 hold-open, 0 valid. A dismissed root that was named and cleared is a
+promotion miss, not a discovery miss; track it separately from not-found roots. Lint the ledger
+with `python templates/dismissal_lint.py out/{slug}/reports/dismissal-ledger.csv --target-root <target>`;
+a `valid` row without a real `.sol:line` anchor or with a forbidden reason exits nonzero.
 Promotion is not the end: all 12 rows were PoC'd, and the assisted union reached
 88% recall / 76% PoC-backed. Quote that only as a promotion ceiling; the blind run
 stayed at 40% / 28%. Use `evalctl.py funnel` to separate surface from promotion;
 success on the next run is fewer unanchored dismissals, not a higher assisted score.
 
-Accounting-heavy targets (vault, AMM, lending, staking, bridge,
-escrow) should also run Pipeline 8.6's accounting-first money-map pass and write
-`out/{slug}/reports/accounting-first.md`, plus Pipeline 8.7's state-inconsistency pass
-(coupled-state map, mutation matrix, parallel-path diff, masking-code detection) and write
-`out/{slug}/reports/state-inconsistency.md`. 8.6 asks whether value can leave without a matching
-total update; 8.7 asks whether any operation updates one side of a coupled pair without the
-other. A proven desync is a candidate by default - missing a demonstrated drain is uncertainty,
-not grounds for deletion. Targets with a live economy (mint/forge/claim, pooled pot, bonding
-curve, staking rewards) should also run Pipeline 8.8's economic/game-theory pass in a
+**Conditional-mandatory 8.6/8.7/8.8 triggers:** record each decision at the top of
+`cross-cutting.md` as `8.6: run | waived - <reason>`, `8.7: run | waived - <reason>`,
+`8.8: run | waived - <reason>`. Run 8.6 whenever the target tracks user balances/shares/debt or
+holds pooled/escrowed assets (vault, AMM, lending, staking, bridge, escrow, game pot); run 8.7
+whenever it has coupled accounting/state pairs or parallel paths writing the same state; run
+8.8 when it has a live economy (mint/forge/claim, pooled pot, bonding curve, staking rewards).
+A triggered pass is mandatory; absence is a coverage gap, not an optional omission. 8.6 writes
+`out/{slug}/reports/accounting-first.md` and asks whether value can leave without a matching
+total update; 8.7 writes `out/{slug}/reports/state-inconsistency.md` (coupled-state map,
+mutation matrix, parallel-path diff, masking-code detection) and asks whether any operation
+updates one side of a coupled pair without the other. A proven desync is a candidate by default
+- missing a demonstrated drain is uncertainty, not grounds for deletion. 8.8 runs in a
 fresh-context subagent that reads ONLY the in-scope source and `SCOPE.md` (no KB, reports, or
 candidates) and writes `out/{slug}/reports/economic-game-theory.md`; it answers WHO LOSES WHAT
 across the cross-contract value graph, which the per-file pipelines and the KB-primed passes
@@ -678,8 +692,17 @@ verifying the candidate's own target line in Step 5.5/6.
 No pipeline output reaches Step 6/8 without passing the referee. Spawn a FRESH agent (not one of
 the finding agents) per finding batch whose only job is refutation:
 
-1. Re-litigate every entry in every "Dropped candidates" log: if the cited blocking line does not
-   actually block, the candidate returns to the queue at the ORIGINAL severity.
+1. Re-litigate every entry in every "Dropped candidates" log AND every `checked-clean` /
+   QA-suppressed row from the 8.5/8.6/8.7 artifacts (compiled into
+   `out/{slug}/reports/dismissal-ledger.csv`). Run
+   `python templates/dismissal_lint.py out/{slug}/reports/dismissal-ledger.csv --target-root <target>`;
+   a nonzero exit is an automatic referee OVERTURN: the row returns to the queue at its original
+   mechanism/severity and gets a code anchor or PoC. If the cited blocking line does not actually
+   block, the candidate returns to the queue. Any checked-clean/QA-suppressed row missing from the
+   ledger, or mechanism/finding row missing from `candidates.csv`, is also an OVERTURN. Every
+   mechanism/finding row from those artifacts must become a candidate unless a `valid` ledger
+   entry cites a real enforcing anchor that blocks that mechanism; "Low/QA" in prose is not a
+   suppression.
 2. Verdict each candidate: CONFIRMED (runnable artifact proves impact) / BLOCKED (referee cites
    the line that prevents it) / LEAD (not yet disproven, fuzzable property written from it ->
    feeds Category C).
@@ -714,6 +737,10 @@ the finding agents) per finding batch whose only job is refutation:
 4. Coverage audit: diff each pipeline's coverage matrix against kb/functions.csv **rows where
    in_scope=true** (out-of-scope functions are context, never duties); any in-scope manifest
    function lacking a row is re-queued to a fresh agent (this closes the skimming gap).
+   Also verify the trigger attestation at the top of `cross-cutting.md`: `8.6/8.7/8.8` must be
+   `run` or `waived - <reason>`; a triggered pass with no report is a coverage gap re-queued to a
+   fresh pass agent. Verify each triggered report's mechanism/finding rows and checked-clean rows
+   map into `candidates.csv` and `dismissal-ledger.csv`.
    Any ledger/inventory row that still names an out-of-scope file is auto-stamped
    `REFUTED - SCOPE.md (<line>) file out of program scope` before counting.
    EXCEPTION - dependent out-of-scope impact: when the root-cause call is in an
@@ -1019,8 +1046,11 @@ Creete a section and a table called _Issues found_ for both deployment issues an
 - Include deployment and address specific issues in the table as the most important ones
 - For Medium+ findings, include the PoC test result: "Confirmed" (test passed), "Unconfirmed" (test reverted), or "No PoC" (not feasible). Link to the test file.
 - If we have existing audit reports and the issues were already addressed, add a column to "author reply" with a reference to the existing report where the issue was discussed and addressed.
-- If the finding is INFO or LOW level, ignore them - let's not make the output too noisy
-- If the finding is documented, do not add it to the summary
+- If the finding is INFO or LOW level **after Step 5.5 assigns final severity**, ignore it in the
+  final table - but never let a pipeline or report agent withhold a mechanism as "Low/QA" before
+  the referee sees it
+- If the finding is documented and the code enforces the documented behavior, omit it; a
+  docs-vs-code contradiction or an unenforced documented promise stays in the summary
 
 Add a short section _KRITT question ledger_ summarizing the merged kritt.md results: total
 questions, how many ANSWERED (-> findings above), REFUTED (each with its blocking file:line, so

@@ -63,6 +63,52 @@ class DismissalLintTests(unittest.TestCase):
         errs = dismissal_lint.validate_row(row(verdict="clean"))
         self.assertTrue(any("verdict" in e for e in errs), errs)
 
+    def test_finding_id_alias_is_accepted(self):
+        candidate = row()
+        candidate.pop("gt_id")
+        candidate["finding_id"] = "F-01"
+        self.assertEqual(dismissal_lint.validate_row(candidate), [])
+
+    def test_missing_id_is_rejected(self):
+        candidate = row()
+        candidate.pop("gt_id")
+        errs = dismissal_lint.validate_row(candidate)
+        self.assertTrue(any("finding_id/gt_id" in e for e in errs), errs)
+
+    def test_target_root_anchor_must_exist_and_be_in_range(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "contracts").mkdir()
+            (root / "contracts" / "Foo.sol").write_text(
+                "contract Foo {\n  uint256 x;\n}\n", encoding="utf-8"
+            )
+            good = row(anchor="contracts/Foo.sol:2")
+            self.assertEqual(dismissal_lint.validate_row(good, target_root=root), [])
+            good_range = row(anchor="contracts/Foo.sol:1-3")
+            self.assertEqual(
+                dismissal_lint.validate_row(good_range, target_root=root), []
+            )
+
+            missing = row(anchor="contracts/Missing.sol:2")
+            errs = dismissal_lint.validate_row(missing, target_root=root)
+            self.assertTrue(any("not found" in e for e in errs), errs)
+
+            out_of_range = row(anchor="contracts/Foo.sol:99")
+            errs = dismissal_lint.validate_row(out_of_range, target_root=root)
+            self.assertTrue(any("out of range" in e for e in errs), errs)
+
+            range_out_of_range = row(anchor="contracts/Foo.sol:2-99")
+            errs = dismissal_lint.validate_row(range_out_of_range, target_root=root)
+            self.assertTrue(any("end line out of range" in e for e in errs), errs)
+
+            reversed_range = row(anchor="contracts/Foo.sol:3-2")
+            errs = dismissal_lint.validate_row(reversed_range, target_root=root)
+            self.assertTrue(any("reversed" in e for e in errs), errs)
+
+            escaping = row(anchor="../outside.sol:1")
+            errs = dismissal_lint.validate_row(escaping, target_root=root)
+            self.assertTrue(any("escapes target root" in e for e in errs), errs)
+
     def test_traitforge_fixture_is_fully_triaged(self):
         counts, violations = dismissal_lint.lint(FIXTURE)
         self.assertEqual(violations, [])

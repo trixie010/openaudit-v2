@@ -210,7 +210,9 @@ shared `out/{protocol_slug}/candidates.csv`; violations become Foundry PoC skele
 Six cheap generic passes that keep paying off. Run them in every mode regardless of protocol
 type; they are independent of the AI checklists. Write results to
 `{output_dir}/cross-cutting.md` with one row per checked call/feature:
-`location | check | result | finding-id`.
+`location | check | result | finding-id`. At the top of that file record the conditional-mandatory
+triggers: `8.6: run | waived - <reason>`, `8.7: run | waived - <reason>`,
+`8.8: run | waived - <reason>`.
 
 1. **Slippage and deadline controls on externally-influenced calls.** For every call whose
    token amounts depend on live pool/market state - Uniswap-style `burn`, `collect`, `mint`,
@@ -239,7 +241,11 @@ type; they are independent of the AI checklists. Write results to
    documented caps/limits. For every documented role or permission, also open the function and
    cite the enforcing modifier/`require` plus every writer of the role mapping: a docs/comment
    claim the code does not enforce - or a role that anyone can initialize or grant - is an
-   access-control finding, not a docs nit (referee step 3b).
+   access-control finding, not a docs nit (referee step 3b). Also check inherited-guard
+   reachability: if live paths carry `whenNotPaused`, a role modifier, or another inherited
+   guard, confirm its control function/setter/role writer is actually callable. Live
+   `whenNotPaused` functions with no accessible pause/unpause are a finding, not dead code,
+   even when a README claims pausability is not offered - the code's guard states intent.
 3. **Branch parity.** For every alternate or privileged branch (`if (msg.sender == X)`,
    `if (migration)`, `if (initializing)`, `else`, early `return`), compare it against the main
    path and require it to preserve the same invariants: remainder/rounding updates, fee
@@ -275,23 +281,30 @@ type; they are independent of the AI checklists. Write results to
    similar, test sale -> cancel -> protected action; an escrow round-trip that resets the clock
    can DoS nuke/claim for the full maturity period.
 
-**Dismissal standard for the 8.5 artifact:** every `checked-clean` row must cite the exact code
-line(s) that make the attack impossible. "No on-chain consumer", "the admin can fix it", "the
-docs say X", "the deploy script does Y", "protocol-favouring", and "no AMM" are hold-open
-reasons, not clean rows. If no enforcing line exists, the row is a candidate (default promote).
-The 12 TraitForge dismissals are the regression fixture: 11 promote, 1 hold-open, 0 valid. A
-named-and-cleared root is a **promotion miss**, not a discovery miss; record it as such.
-Lint the ledger with `python templates/dismissal_lint.py out/{slug}/reports/dismissal-ledger.csv`;
-a `valid` row without a `.sol:line` anchor or with a forbidden reason exits nonzero.
+**Dismissal standard for all 8.5/8.6/8.7 artifacts:** copy every `checked-clean`/QA-suppressed
+row into `out/{slug}/reports/dismissal-ledger.csv` (`finding_id` or `gt_id`, severity, title,
+claimed_refutation, anchor, verdict) and append every non-clean mechanism/finding row to
+`candidates.csv` with its code anchor and proposed harm. A pass may set `severity_claim` but must
+not withhold a mechanism as Low/QA; Step 5.5 assigns final severity. Every `checked-clean` row
+must cite the exact code line(s) that make the attack impossible. "No on-chain consumer", "the
+admin can fix it", "the docs say X", "the deploy script does Y", "deployment ordering",
+"protocol-favouring", and "no AMM" are hold-open reasons, not clean rows. If no enforcing line
+exists, the row is a candidate (default promote). The 12 TraitForge dismissals are the regression
+fixture: 11 promote, 1 hold-open, 0 valid. A named-and-cleared root is a **promotion miss**, not
+a discovery miss; record it as such. Lint the ledger with
+`python templates/dismissal_lint.py out/{slug}/reports/dismissal-ledger.csv --target-root <target>`;
+a `valid` row without a real `.sol:line` anchor or with a forbidden reason exits nonzero.
 All 12 promoted roots were then given passing Foundry PoCs. The assisted union scored
 88% recall / 76% PoC-backed; that is a promotion ceiling, not blind recall, and the blind
 run stayed at 40% / 28%.
 
-### Pipeline 8.6: Accounting-first pass (optional, high leverage)
+### Pipeline 8.6: Accounting-first pass (conditional-mandatory)
 Adapted from 0xSimao's `evm-cortex` (MIT) - <https://github.com/0xSimao/evm-cortex>.
-Run when the target tracks user balances/shares/debt or holds pooled assets (vault, AMM,
-lending, staking, bridge, escrow). It targets the class line-by-line review misses: value
-that can leave without the matching total update.
+**Run trigger:** the target tracks user balances/shares/debt or holds pooled/escrowed assets
+(vault, AMM, lending, staking, bridge, escrow, game pot). If the trigger matches, run this pass
+and write `{output_dir}/accounting-first.md`; if it does not, record
+`8.6: waived - <reason>` at the top of `cross-cutting.md`. It targets the class line-by-line
+review misses: value that can leave without the matching total update.
 
 1. **Money map.** List every asset sink/source, every tracked total (`totalAssets`,
    `totalSupply`, `totalDebt`, reserves), every per-user balance/shares/debt, and every
@@ -327,15 +340,20 @@ that can leave without the matching total update.
    owner sweep). A documented claim path that can strand the pot is a finding.
 
 Write `{output_dir}/accounting-first.md` with one row per path and the invariant it can break.
+Every finding row also goes into `candidates.csv` (the pass may propose severity; Step 5.5 grades
+it); every checked-clean row also goes into `reports/dismissal-ledger.csv`.
 
-### Pipeline 8.7: State-inconsistency pass (optional, high leverage)
+### Pipeline 8.7: State-inconsistency pass (conditional-mandatory)
 Adapted from Krait's state-auditor methodology (credit ZealynxSecurity/krait, which in turn
 credits PlamenTSV/plamen, MIT). Pipeline 8.6 asks "can value leave without a matching total
 update?"; this pass asks the complementary structural question: "which operation updates one
 side of a coupled state pair without the other?" - including desync that is invisible within a
-single function and only appears across parallel paths or partial operations. Run it whenever
-the target tracks coupled accounting state (vault, AMM, lending, perps, staking, bridge,
-escrow) after `accounting-first` and the KB graph exist; it is the angle line-by-line review
+single function and only appears across parallel paths or partial operations. **Run trigger:**
+the target has coupled accounting/state pairs (shares↔totals, debt↔collateral, listing↔escrow,
+counts↔supply, timestamp↔eligibility) or parallel paths writing the same state (vault, AMM,
+lending, perps, staking, bridge, escrow). If triggered, run after `accounting-first` and the KB
+graph exist and write `{output_dir}/state-inconsistency.md`; if not, record
+`8.7: waived - <reason>` at the top of `cross-cutting.md`. This is the angle line-by-line review
 and the accounting pass most often miss.
 
 1. **Coupled-state dependency map.** For every storage variable, answer "what other state MUST
@@ -388,15 +406,20 @@ coupled pair, invariant, breaking operation + `file:line`, concrete trigger sequ
 consequence, and any masking code. A proven desync is a candidate by default - do not kill it
 because a full drain is not yet demonstrated, and do not mark it CONFIRMED without a WHO-loses-
 WHAT `harm` statement. Severity follows the program impact table; a desync with no value or
-liveness consequence stays a LEAD in the drop log, never a silent deletion.
+liveness consequence stays a LEAD in the drop log, never a silent deletion. Every candidate/finding
+row also goes into `candidates.csv`; every checked-clean/QA-suppressed row also goes into
+`reports/dismissal-ledger.csv`.
 
-### Pipeline 8.8: Economic / game-theory pass (optional, fresh-context)
-Run when the target has a native economy: mint/forge/claim, a pooled prize pot, a bonding
-curve, staking rewards, or any place where one user class's payout is another class's loss.
-This pass is deliberately run by a **fresh-context agent that reads only the in-scope source
-and `SCOPE.md`** - not the KB, not other reports, not candidates - so cross-contract value
-composition is not anchored by the file-by-file view. It complements 8.6 (accounting totals)
-and 8.7 (coupled state) by asking who is economically harmed, not just which write is missing.
+### Pipeline 8.8: Economic / game-theory pass (conditional-mandatory)
+**Run trigger:** the target has a native economy: mint/forge/claim, a pooled prize pot, a
+bonding curve, staking rewards, or any place where one user class's payout is another class's
+loss. If the trigger matches, run this pass and write `{output_dir}/economic-game-theory.md`; if
+not, record `8.8: waived - <reason>` at the top of `cross-cutting.md`. This pass is deliberately
+run by a **fresh-context agent that reads only the in-scope source and `SCOPE.md`** - not the
+KB, not other reports, not candidates - so cross-contract value composition is not anchored by
+the file-by-file view. It complements 8.6 (accounting totals) and 8.7 (coupled state) by asking
+who is economically harmed, not just which write is missing. Every finding row also goes into
+`candidates.csv` with its code anchor and proposed harm.
 
 1. **Money map.** Where does ETH/token value enter, accumulate, and leave? Name every payer
    and every payee, including the protocol, owner, dev/DAO funds, and passive holders.
