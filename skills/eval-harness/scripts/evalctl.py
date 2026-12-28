@@ -376,6 +376,83 @@ def load_jsonl(p):
     return [json.loads(line) for line in p.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
+TRIGGER_REPORTS = {
+    "8.6": "accounting-first.md",
+    "8.7": "state-inconsistency.md",
+    "8.8": "economic-game-theory.md",
+}
+TRIGGER_RE = re.compile(
+    r"^\s*(?:[-*]\s*)?8\.([678])\s*:\s*(run|waived)\b(.*)$",
+    re.IGNORECASE,
+)
+
+
+def parse_trigger_attestations(text):
+    """Return {pipeline: (status, reason)} parsed from cross-cutting.md."""
+    found = {}
+    for line in text.splitlines():
+        clean = line.replace("**", "").replace("`", "")
+        m = TRIGGER_RE.match(clean)
+        if not m:
+            continue
+        key = f"8.{m.group(1)}"
+        status = m.group(2).lower()
+        rest = m.group(3).strip()
+        reason = rest.lstrip("-—:").strip()
+        found[key] = (status, reason)
+    return found
+
+
+def run_artifact_warnings(out_root, slug, wd):
+    """Check mandatory 8.5/8.6/8.7/8.8 artifacts and lint the ledger."""
+    warnings = []
+    reports = out_root / slug / "reports"
+    cross = reports / "cross-cutting.md"
+    if not cross.exists():
+        warnings.append(
+            "8.5 cross-cutting report missing "
+            f"(out/{slug}/reports/cross-cutting.md); this score may reflect a "
+            "partial pipeline roster")
+    else:
+        att = parse_trigger_attestations(
+            cross.read_text(encoding="utf-8", errors="replace")
+        )
+        for key, report_name in TRIGGER_REPORTS.items():
+            if key not in att:
+                warnings.append(
+                    f"{key} trigger attestation missing from cross-cutting.md"
+                )
+                continue
+            status, reason = att[key]
+            if status == "waived":
+                if not reason or reason == "<reason>":
+                    warnings.append(f"{key} waived without a reason")
+            elif not (reports / report_name).exists():
+                warnings.append(
+                    f"{key} triggered (run) but reports/{report_name} is missing"
+                )
+
+    ledger = reports / "dismissal-ledger.csv"
+    if not ledger.exists():
+        if cross.exists():
+            warnings.append(f"dismissal ledger missing (out/{slug}/reports/dismissal-ledger.csv)")
+    else:
+        lint = Path(__file__).resolve().parents[2] / "openaudit" / "templates" / "dismissal_lint.py"
+        if not lint.is_file():
+            warnings.append("dismissal_lint.py not found; ledger was not checked")
+        else:
+            cmd = [sys.executable, str(lint), str(ledger)]
+            target = wd / "target"
+            if target.is_dir():
+                cmd += ["--target-root", str(target)]
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+            if r.returncode != 0:
+                detail = (r.stderr or r.stdout or "").strip().splitlines()
+                msg = detail[0] if detail else f"exit {r.returncode}"
+                warnings.append(f"dismissal ledger lint failed: {msg}")
+    return warnings
+
+
 def cmd_score(args):
     slug = slug_base(args.slug)
     wd = workdir_for(args)
@@ -393,12 +470,7 @@ def cmd_score(args):
         log("[score] empty produced.jsonl (run parse first)")
         return 1
 
-    artifact_warnings = []
-    if not (DEFAULT_OUT / slug / "reports" / "cross-cutting.md").exists():
-        artifact_warnings.append(
-            "8.5 cross-cutting report missing "
-            f"(out/{slug}/reports/cross-cutting.md); this score may reflect a "
-            "partial pipeline roster")
+    artifact_warnings = run_artifact_warnings(DEFAULT_OUT, slug, wd)
 
     gt_docs = [tok((g.get("title", "") + " " + g.get("body", ""))) for g in gt]
     p_docs = [tok(p.get("text", "")) for p in produced]

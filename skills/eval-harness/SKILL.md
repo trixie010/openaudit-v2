@@ -90,7 +90,10 @@ python scripts/evalctl.py regress 2024-07-reserve \
 
 `score.json` records matched/missed root IDs, and `regress` fails when a root
 that was matched at baseline is missed now - percentage recall alone hides a
-one-for-one swap. After scoring, write the diagnostic map:
+one-for-one swap. `score` also records artifact warnings when the 8.6/8.7/8.8
+trigger attestations in `cross-cutting.md` are missing or malformed, when a
+triggered pass report is absent, or when `dismissal-ledger.csv` fails
+`dismissal_lint.py --target-root`. After scoring, write the diagnostic map:
 
 ```bash
 python scripts/evalctl.py misses 2024-07-reserve \

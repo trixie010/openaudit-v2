@@ -97,6 +97,49 @@ class ScoreMatchTests(unittest.TestCase):
         self.assertEqual(score["missed_gt_ids"], ["G-01"])
         self.assertEqual(score["missed_gt"][0]["id"], "G-01")
 
+    def test_artifact_checks_pass_with_triggers_reports_and_anchored_ledger(self):
+        old_out = evalctl.DEFAULT_OUT
+        evalctl.DEFAULT_OUT = self.wd / "out"
+        self.addCleanup(setattr, evalctl, "DEFAULT_OUT", old_out)
+        reports = evalctl.DEFAULT_OUT / "synthetic" / "reports"
+        reports.mkdir(parents=True)
+        (reports / "cross-cutting.md").write_text(
+            "- **8.6:** run\n"
+            "- **8.7:** waived - no coupled accounting state\n"
+            "- **8.8:** run\n"
+        )
+        (reports / "accounting-first.md").write_text("rows\n")
+        (reports / "economic-game-theory.md").write_text("rows\n")
+        target = self.wd / "target" / "contracts"
+        target.mkdir(parents=True)
+        (target / "Foo.sol").write_text("contract Foo {\n  uint256 x;\n}\n")
+        (reports / "dismissal-ledger.csv").write_text(
+            "finding_id,severity,title,claimed_refutation,anchor,verdict\n"
+            "F-01,Low,blocked,checked at boundary,contracts/Foo.sol:2,valid\n"
+        )
+        score = self.run_score([produced("P-1", "epsilon zeta eta")])
+        self.assertEqual(score["artifact_warnings"], [])
+
+    def test_artifact_checks_warn_on_missing_trigger_report_and_bad_ledger(self):
+        old_out = evalctl.DEFAULT_OUT
+        evalctl.DEFAULT_OUT = self.wd / "out"
+        self.addCleanup(setattr, evalctl, "DEFAULT_OUT", old_out)
+        reports = evalctl.DEFAULT_OUT / "synthetic" / "reports"
+        reports.mkdir(parents=True)
+        (reports / "cross-cutting.md").write_text(
+            "8.6: waived -\n8.7: run\n"
+        )
+        (reports / "dismissal-ledger.csv").write_text(
+            "finding_id,severity,title,claimed_refutation,anchor,verdict\n"
+            "F-01,Low,blocked,no on-chain consumer,contracts/Missing.sol:2,valid\n"
+        )
+        score = self.run_score([produced("P-1", "epsilon zeta eta")])
+        warns = " | ".join(score["artifact_warnings"])
+        self.assertIn("8.6 waived without a reason", warns)
+        self.assertIn("8.7 triggered (run) but reports/state-inconsistency.md is missing", warns)
+        self.assertIn("8.8 trigger attestation missing", warns)
+        self.assertIn("dismissal ledger lint failed", warns)
+
     def test_misses_writes_unmatched_roots(self):
         self.run_score([produced("P-1", "epsilon zeta eta")])
         args = SimpleNamespace(slug="synthetic", workdir=str(self.wd),
