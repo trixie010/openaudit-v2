@@ -10,6 +10,8 @@
 **Pipeline docs:** `skills/openaudit/SKILL.md` (canonical instructions) ·
 `audit-pipeline-reference.md` (pipelines 0–12 with commands) ·
 `fuzzing-pipeline.md` (Category C procedure) ·
+`diff-hunting.md` (fork/upstream diff preflight + Telegram diff watch) ·
+`race-mode.md` (external-program race fastlane) ·
 `subagent-protocol.md` (resumable agents: file checkpoints + task-registry.json) ·
 `machine-recovery.md` (new-laptop restore) ·
 `notes/plan-revision-2026-09-10.md` (decision log, local only)
@@ -31,7 +33,9 @@ To run: open a session in this repo with the openaudit skill loaded and say
 
 ```
 0. SETUP (once per machine)  -> skills/openaudit/machine-recovery.md
-1. SCOPE                     -> out/{slug}/SCOPE.md + in-scope-files.txt from bounty/contest rules
+1. SCOPE                     -> out/{slug}/SCOPE.md + in-scope-files.txt from bounty/contest rules;
+                                persistent programs tracked/verified in out/programs/<slug>.json
+                                (target-intel); optional diff preflight for forks/upgrades
 2. STAGE 0.5 KNOWLEDGE BASE  -> out/{slug}/kb/ - TEN artifacts:
    MECHANICAL (tools):       functions.csv (slither canonical manifest) |
                              graph-functions.csv + chainscope.db (ChainScope graph) |

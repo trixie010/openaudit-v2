@@ -92,6 +92,22 @@ terms, chains, competition) and prints an EV score (Tier A/B/C). Use the extract
 seed `SCOPE.md` and `kb/impact-ruleset.md` verbatim; treat red flags as "verify before committing
 hours". Heuristic, not a promise - the operator decides go/no-go.
 
+For a persistent/self-hosted GitHub/email/portal program, also seed the local tracker (gitignored
+`out/programs/{slug}.json`) and verify it before spending pipeline hours:
+
+```shell
+python3 skills/target-intel/scripts/program_tracker.py import-intel --slug {slug} \
+  --name "{project}" --host-type github --program-type cash-bounty \
+  --policy-url <live-policy-url> --submission-route <github-advisory-or-mailto-route>
+python3 skills/target-intel/scripts/program_tracker.py verify --slug {slug} --note "live policy checked"
+```
+
+`verify` requires a live policy URL, explicit submission route, at least one scope asset, a known
+program type (cash-bounty/vdp/contest), and host type. Leads from `security.txt`/directories stay
+`lead` until checked; never bulk-import directories into git or send email/submissions
+automatically. See `skills/target-intel/SKILL.md` for tracker lifecycle, staleness, and diff-watch
+configuration.
+
 ### Step 3: Set up skill
 
 Assume we are auditing Solidity unless otherwise stated.
@@ -302,6 +318,27 @@ flagged / out-of-scope-exclusion-name. Functions with no row are re-queued to a 
 least one query, and every top-k hint has an `applied` / `refuted` / `unrelated` / `no-hint`
 outcome. A missing row is a coverage gap, not "nothing found".
 
+### Step 4.6: Diff-hunting preflight (optional; forks, upgrades, changed releases)
+
+When the target differs from an upstream release/fork (or a tracked program has a new source diff),
+run the deterministic preflight before assigning discovery agents:
+
+```shell
+python3 skills/openaudit/scripts/diff_hunt.py --slug {slug} \
+  --repo <existing-local-checkout> --base upstream/main --head HEAD \
+  --in-scope-file out/{slug}/in-scope-files.txt
+```
+
+It writes `out/{slug}/diff-preflight.md` + `.json` with pinned refs/SHAs, upstream-vs-target commit
+divergence, changed Solidity functions/modifiers, security-relevant change tags, and a grep-level
+blast-radius hint. Use it as a priority map: validate callers with the KB/ChainScope, look for missing
+upstream fixes/partial backports/fork-only initialization or storage changes, and route every real
+mechanism through the normal candidate/referee/PoC/review-gate flow. It does not replace the KB or
+Pipelines 8.5-8.8, and empty corpus matches are not proof of novelty. Full workflow:
+[diff-hunting.md](./diff-hunting.md). Do not clone external repos into OpenAudit; point `--repo` at
+an existing local checkout. Tracked programs can auto-detect source changes with
+`skills/openaudit/scripts/watch_diffs.py` (fingerprint-deduped preflight + optional Telegram alert).
+
 ### Step 5: Run each skill-based auditing pipeline
 
 **PIPELINE MODES - ask the user (or read the invocation) which mode before starting:**
@@ -390,7 +427,9 @@ systematically miss.
 
 **RACE MODE (bounties/contests, 2 concurrent hunters)**: when first-report speed matters, run
 the corpus pipeline first, not the whole roster. Two is a CONCURRENCY cap (host/API), not a cap
-on total shards: large codebases get more shards and run them in waves.
+on total shards: large codebases get more shards and run them in waves. Before the clock starts,
+follow the platform-agnostic preflight/time-box checklist in [race-mode.md](./race-mode.md)
+(verified tracker record, pinned commit/scope, submission route, deadline, manual submission).
 
 - **Phase 1 - corpus fastlane.** Split the scope into coherent, disjoint shards:
   `python3 skills/openaudit/scripts/split_scope.py --slug {slug} --target-root <target> --parts <N> --group-depth <D>`.
@@ -404,19 +443,25 @@ on total shards: large codebases get more shards and run them in waves.
   final reports. For a single huge contract, split by function family but give one owner to the
   cross-function value flow.
 - **Claim and verify.** After each append run
-  `python3 skills/openaudit/scripts/fastlane.py --slug {slug} --phase corpus --platform immunefi`.
-  It claims each root cause in `out/{slug}/submission_ledger.csv`, writes `fastlane/{id}.task.md`,
-  and refuses to queue a duplicate root key. The parent agent (not another subagent) immediately
-  writes/attaches the PoC, runs the review gate, and drafts the report. Submit manually only after
-  the gate is ready; Immunefi reports are non-editable. Record the submission immediately:
+  `python3 skills/openaudit/scripts/fastlane.py --slug {slug} --phase corpus --platform <platform>`
+  (e.g. `cantina`, `code4rena`, `sherlock`, `immunefi`, or `self-hosted`). It claims each root
+  cause in `out/{slug}/submission_ledger.csv`, writes platform-agnostic `fastlane/{id}.task.md`
+  (with tracker route/policy/deadline when present), refuses to queue a duplicate root key, and
+  reports duplicate-ID conflicts. The parent agent (not another subagent) immediately
+  writes/attaches the PoC, runs the review gate, and drafts the report. Fastlane reads
+  `out/{slug}/review/review.jsonl`, records `gate_verdict`, skips gate-duplicates, and refuses
+  `--mark ID=submitted` unless the row is PoC-backed and gate verdict is `ready` (`--force` is an
+  explicit logged override). Submit manually only after the gate is ready; respect each
+  platform's edit/format rules. Record the submission immediately:
   `fastlane.py --slug {slug} --mark {id}=submitted --reference <submission-url>`.
 - **Phase 2 - remaining Category B.** Start Pashov/other agents only after every corpus finding is
-  **submitted with PoC** (check the ledger has no non-submitted corpus rows). Before launching
-  them, update `out/{slug}/handoff/submitted-findings.md` with each submitted finding's id, title,
-  severity, root cause, `file:line`, `dup_signature`, and submission reference. Give later agents
-  ONLY that handoff - never the corpus report, candidates, or ledger. Instruct them: "If you reach
-  the same root cause, mark `duplicate-of:<id>` and pivot; if it is the same code area but a
-  different root cause, continue." Do not ban files or areas - that creates coverage holes.
+  **submitted with PoC** (check the ledger has no non-submitted corpus rows). Fastlane automatically
+  regenerates `out/{slug}/handoff/submitted-findings.md` from submitted ledger rows with id,
+  severity, type/summary, `file:line`, root key, timestamp, and reference; review it and append any
+  missing root-cause context if needed. Give later agents ONLY that handoff - never the corpus
+  report, candidates, or ledger. Instruct them: "If you reach the same root cause, mark
+  `duplicate-of:<id>` and pivot; if it is the same code area but a different root cause, continue."
+  Do not ban files or areas - that creates coverage holes.
   Merge the two split files once with `fastlane.py --slug {slug} --phase corpus --merge`; this
   writes the canonical `out/{slug}/candidates.csv` for Step 5.4. Then run at most two agents at a
   time, append to `candidates.csv`, and run `fastlane.py --phase full` for the same
@@ -989,6 +1034,8 @@ is fixed or dropped. The script is deterministic *evidence*, not the final word 
 subagent re-checks every `ready`/`uncertain`/`high-risk` and may upgrade only with NEW receipts
 (never by opinion, never by another agent's say-so). A deterministic `ready` is a routing decision,
 not permission to submit without that review. Re-run the gate after fixes; it is idempotent.
+Fastlane consumes this `review.jsonl` directly: it records `gate_verdict` in the submission ledger
+and blocks `submitted` marking unless the verdict is `ready` and PoC-backed evidence is present.
 Gate changes must keep `python -m unittest discover -s skills/openaudit/tests -v` green.
 
 ### Step 7.6: Record the decision in institutional memory
@@ -1102,6 +1149,10 @@ Register it in `~/.config/opencode/opencode.jsonc` and restart opencode:
 ```
 
 The server is a thin wrapper over the CLIs, so behaviour matches the scripts exactly.
+
+Program tracking and diff-watch notifications stay CLI-first in `skills/target-intel/scripts/` and
+`skills/openaudit/scripts/watch_diffs.py`; no separate program-tracker MCP server is needed (optional
+discovery feeds such as `bugbounty.fyi` MCP are leads only, never the source of truth).
 
 ## Step 9: Say thank you
 

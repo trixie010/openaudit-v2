@@ -1,4 +1,5 @@
 import csv
+import json
 import subprocess
 import sys
 import tempfile
@@ -113,9 +114,21 @@ class FastlaneTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.ledger(), {})
 
+    def write_gate(self, rows):
+        path = self.base / "review" / "review.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            "\n".join(json.dumps(item) for item in rows) + "\n",
+            encoding="utf-8",
+        )
+        return path
+
     def test_mark_submitted_records_timestamp_and_reference(self):
-        write_csv(self.base / "candidates.corpus-a.csv", [row("C-001")])
+        write_csv(self.base / "candidates.corpus-a.csv", [
+            row("C-001", status="confirmed-differential", poc_status="passing"),
+        ])
         self.assertEqual(self.run_fastlane("--phase", "corpus").returncode, 0)
+        self.write_gate([{"id": "C-001", "verdict": "ready", "reasons": []}])
         result = self.run_fastlane(
             "--mark", "C-001=submitted",
             "--reference", "https://bugs.example/1",
@@ -124,7 +137,92 @@ class FastlaneTests(unittest.TestCase):
         entry = self.ledger()["C-001"]
         self.assertEqual(entry["ledger_status"], "submitted")
         self.assertEqual(entry["reference"], "https://bugs.example/1")
+        self.assertEqual(entry["gate_verdict"], "ready")
         self.assertTrue(entry["submitted_at"])
+        self.assertTrue(entry["updated_at"])
+        handoff = (self.base / "handoff" / "submitted-findings.md").read_text(encoding="utf-8")
+        self.assertIn("C-001", handoff)
+        self.assertIn("https://bugs.example/1", handoff)
+        self.assertIn("cluster:C-001", handoff)
+
+    def test_mark_submitted_refuses_without_poc_or_ready_gate(self):
+        write_csv(self.base / "candidates.corpus-a.csv", [row("C-001")])
+        self.assertEqual(self.run_fastlane("--phase", "corpus").returncode, 0)
+        result = self.run_fastlane("--mark", "C-001=submitted")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("no PoC-backed evidence", result.stderr)
+        self.assertIn("no review-gate verdict", result.stderr)
+        self.assertEqual(self.ledger()["C-001"]["ledger_status"], "claimed")
+
+        write_csv(self.base / "candidates.corpus-a.csv", [
+            row("C-001", status="confirmed-differential", poc_status="passing"),
+        ])
+        self.assertEqual(self.run_fastlane("--phase", "corpus").returncode, 0)
+        self.write_gate([{"id": "C-001", "verdict": "high-risk", "reasons": ["missing harm"]}])
+        result = self.run_fastlane("--mark", "C-001=submitted")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("not 'ready'", result.stderr)
+        result = self.run_fastlane("--mark", "C-001=submitted", "--force")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("WARNING: --force", result.stderr)
+
+    def test_review_gate_duplicate_is_not_claimed(self):
+        write_csv(self.base / "candidates.corpus-a.csv", [
+            row("C-001", dup_signature="cluster:same"),
+            row("C-002", dup_signature="cluster:different"),
+        ])
+        self.write_gate([{"id": "C-002", "verdict": "duplicate", "reasons": ["prior audit"]}])
+        result = self.run_fastlane("--phase", "corpus", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertEqual([item["id"] for item in payload["queue"]], ["C-001"])
+        self.assertEqual(payload["gate_filtered"], [["C-002", "duplicate"]])
+        self.assertEqual(sorted(self.ledger()), ["C-001"])
+
+    def test_id_conflict_is_reported_and_skipped(self):
+        write_csv(self.base / "candidates.corpus-a.csv", [
+            row("C-001", dup_signature="cluster:one"),
+        ])
+        write_csv(self.base / "candidates.corpus-b.csv", [
+            row("C-001", dup_signature="cluster:two"),
+        ])
+        result = self.run_fastlane("--phase", "corpus", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertEqual(len(payload["id_conflicts"]), 1)
+        self.assertEqual(payload["id_conflicts"][0]["id"], "C-001")
+        self.assertEqual(len(payload["queue"]), 1)
+
+    def test_queue_orders_severity_before_readiness(self):
+        write_csv(self.base / "candidates.corpus-a.csv", [
+            row("C-001", severity_claim="Low", status="confirmed-differential",
+                poc_status="passing", dup_signature="cluster:low"),
+            row("C-002", severity_claim="Critical", dup_signature="cluster:critical"),
+        ])
+        result = self.run_fastlane("--phase", "corpus", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertEqual([item["id"] for item in payload["queue"]], ["C-002", "C-001"])
+        self.assertTrue(payload["queue"][0]["claimed_at"])
+
+    def test_task_file_includes_tracker_context(self):
+        write_csv(self.base / "candidates.corpus-a.csv", [row("C-001")])
+        programs = self.root / "out" / "programs"
+        programs.mkdir(parents=True)
+        (programs / "t.json").write_text(json.dumps({
+            "slug": "t", "name": "Test Program", "host_type": "github",
+            "program_type": "cash-bounty",
+            "policy_url": "https://github.com/org/repo/security/policy",
+            "submission": {"route": "https://github.com/org/repo/security/advisories/new"},
+            "deadlines": {"closes": "2027-01-31T23:59:59Z"},
+        }), encoding="utf-8")
+        result = self.run_fastlane("--phase", "corpus", "--platform", "cantina")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        task = (self.base / "fastlane" / "C-001.task.md").read_text(encoding="utf-8")
+        self.assertIn("Platform: cantina", task)
+        self.assertIn("Test Program", task)
+        self.assertIn("2027-01-31T23:59:59Z", task)
+        self.assertIn("security/advisories/new", task)
 
     def test_merge_corpus_shards_dedups_by_root(self):
         write_csv(self.base / "candidates.corpus-a.csv", [

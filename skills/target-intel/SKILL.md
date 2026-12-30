@@ -1,6 +1,6 @@
 ---
 name: target-intel
-description: Score a bug-bounty or audit target from a pasted bounty program page. Extracts payout tiers, TVL, payable impacts, KYC/response terms, chains, assets, and competition signals, then emits a transparent EV score plus red flags to out/{slug}/program-intel.{md,json}. Use at target intake, before spending audit budget, when the operator pastes a program page.
+description: Score a bug-bounty or audit target from a pasted bounty program page and track self-hosted GitHub/email/portal programs. Extracts payout tiers, TVL, payable impacts, KYC/response terms, chains, assets, and competition signals into out/{slug}/program-intel.{md,json}; keeps verified program scope/submission routes in out/programs/ and optionally watches tracked repos for new diffs. Use at target intake, before spending audit budget, when the operator pastes a program page, or when managing a persistent program list.
 ---
 
 # target-intel
@@ -29,6 +29,75 @@ python .../program_intel.py --slug myproto --text PROGRAM.md \
 ```
 
 Writes `out/{slug}/program-intel.md` and `program-intel.json`, and prints a short summary.
+
+## Program tracker (self-hosted GitHub/email/portal programs)
+
+Use the local tracker instead of a new standalone MCP server or bulk-imported
+program dumps. One JSON record per program lives under the gitignored
+`out/programs/<slug>.json`; records keep scope assets, submission route, terms,
+deadlines, diff baseline, status history, and verification timestamps.
+
+```bash
+# Create/update a record (or merge a JSON object with --record record.json)
+python3 skills/target-intel/scripts/program_tracker.py upsert --slug acme \
+  --name "Acme" --host-type github --program-type cash-bounty \
+  --policy-url https://github.com/acme/core/security/policy \
+  --submission-route https://github.com/acme/core/security/advisories/new \
+  --repo https://github.com/acme/core
+
+# Merge extracted intel after program_intel.py
+python3 .../program_tracker.py import-intel --slug acme \
+  --name "Acme" --host-type github --program-type cash-bounty \
+  --policy-url ... --submission-route ...
+
+# Import a local or fetched RFC 9116 security.txt as a lead (no auto-promotion)
+python3 .../program_tracker.py import-security-txt --slug acme-email \
+  --file out/acme/security.txt
+
+# Verification requires policy_url, submission.route, >=1 scope, known program type
+python3 .../program_tracker.py verify --slug acme --note "live policy checked"
+
+# Lifecycle, listing, staleness, and detail
+python3 .../program_tracker.py set-status --slug acme --status active
+python3 .../program_tracker.py list --stale-days 30
+python3 .../program_tracker.py list --needs-verification --json
+python3 .../program_tracker.py show --slug acme
+```
+
+Rules:
+
+- **Leads are not trusted**: `import-security-txt` and unverified imports stay
+  `lead`; only `verify` promotes them after the required fields are present.
+- **No automated outreach**: email routes are stored for manual submission only.
+  Emails/forms are never sent by this tool.
+- **Discovery feeds are optional**: third-party directories (e.g. self-hosted
+  program lists, `security.txt` indexes) are raw leads. Do not bulk-import them
+  into git; verify live policy, cash-vs-VDP status, scope, and submission route
+  before promoting a record.
+- **Do not add a new MCP server**: the CLI is the source of truth. Optional feeds
+  such as `bugbounty.fyi` MCP can be used for discovery only; existing OpenAudit
+  MCP tools are unaffected.
+
+## Diff watch notifications
+
+For a tracked program, configure the local checkout and moving refs, then let
+`watch_diffs.py` poll for security-relevant source changes:
+
+```bash
+python3 skills/target-intel/scripts/program_tracker.py upsert --slug acme \
+  --diff-repo /path/to/existing/checkout \
+  --upstream https://github.com/org/upstream --base-ref upstream/main --head-ref HEAD
+
+python3 skills/openaudit/scripts/watch_diffs.py --dry-run --json
+TELEGRAM_BOT_TOKEN=... TELEGRAM_CHAT_ID=... \
+  python3 skills/openaudit/scripts/watch_diffs.py --fetch
+```
+
+`watch_diffs.py` watches `verified`/`active`/`running` records only, filters to
+changed source files/functions, deduplicates by source-surface fingerprint in
+`out/diff-watch/state.json`, and writes fresh `diff-preflight.{md,json}` files.
+Keep Telegram secrets in environment variables (never in the repo or tracker).
+See `skills/openaudit/diff-hunting.md` for preflight usage and triage rules.
 
 ## What it extracts
 
@@ -68,3 +137,7 @@ Tier: **A** >= 70, **B** 50-69, **C** < 50.
 - Competition is often not on the page - pass `--participants`/`--submissions`
   or don't trust that term.
 - Freshness is operator-supplied (`--freshness`), not inferred.
+- Tracker/watch are local state helpers, not proof that a program is live or
+  payable; re-verify policy/scope and respect each platform's submission rules.
+- `watch_diffs.py --fetch` requires network access and an existing local checkout;
+  it never clones into the OpenAudit repository and never submits findings.
