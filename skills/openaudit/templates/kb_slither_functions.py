@@ -22,9 +22,20 @@ def main() -> None:
     p.add_argument("--in-scope-file", help="in-scope-files.txt (SCOPE.md authority); adds in_scope column")
     args = p.parse_args()
 
+    def normalize(path):
+        path = (path or "").strip().lstrip("./")
+        return path[4:] if path.startswith("src/") else path
+
     scope = None
+    scope_normalized = None
     if args.in_scope_file:
-        scope = {l.strip().lstrip("./") for l in open(args.in_scope_file) if l.strip() and not l.startswith("#")}
+        with open(args.in_scope_file, encoding="utf-8") as handle:
+            scope = {
+                line.strip().lstrip("./")
+                for line in handle
+                if line.strip() and not line.lstrip().startswith("#")
+            }
+        scope_normalized = {normalize(item) for item in scope}
     sl = Slither(args.src)
     rows = set()
     for c in sl.contracts:
@@ -41,7 +52,11 @@ def main() -> None:
                 except Exception:
                     file, line = "?", 0
                 mods = ",".join(m.name for m in f.modifiers)
-                insc = "true" if (scope is None or (file and (file in scope or any(f0==file for f0 in scope)))) else "false"
+                in_scope = (
+                    scope is None
+                    or bool(file and (file in scope or normalize(file) in scope_normalized))
+                )
+                insc = "true" if in_scope else "false"
                 rows.add((f"{c.name}.{f.name}", file, line, f.visibility, mods, insc))
 
     with open(args.out, "w", newline="") as fh:

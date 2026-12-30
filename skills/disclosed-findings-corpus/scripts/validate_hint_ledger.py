@@ -84,7 +84,10 @@ def load_in_scope_functions(path):
 
 
 def norm_path(path):
-    return os.path.normpath((path or "").strip()).lstrip("./")
+    path = os.path.normpath((path or "").strip()).lstrip("./")
+    if path.startswith("src/"):
+        path = path[4:]
+    return path
 
 
 def load_scope_files(path):
@@ -111,7 +114,8 @@ def check_citation(citation, target_root, label, errors):
     file_s, line_s = citation.rsplit(":", 1)
     p = Path(file_s)
     if not p.is_absolute():
-        p = target_root / file_s
+        candidates = [target_root / file_s, target_root / "src" / file_s]
+        p = next((candidate for candidate in candidates if candidate.exists()), candidates[0])
     if not p.exists():
         errors.append(f"{label}: citation file does not exist: {file_s}")
         return
