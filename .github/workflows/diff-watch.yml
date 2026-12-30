@@ -1,0 +1,79 @@
+name: Diff watch
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Print alerts without sending Telegram messages
+        type: boolean
+        default: false
+      force_notify:
+        description: Notify even if this source surface was already delivered
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: diff-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+    steps:
+      - name: Checkout OpenAudit
+        uses: actions/checkout@v4
+
+      - name: Restore diff-watch state
+        uses: actions/cache/restore@v4
+        with:
+          path: out/diff-watch/state.json
+          key: diff-watch-state-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            diff-watch-state-
+
+      - name: Watch external repositories
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+          FORCE_NOTIFY: ${{ inputs.force_notify }}
+        run: |
+          set -euo pipefail
+          args=(
+            --watchlist skills/target-intel/watchlist.json
+            --state out/diff-watch/state.json
+            --out-root out/diff-watch/preflights
+            --json
+          )
+          if [[ "${DRY_RUN:-false}" == "true" ]]; then
+            args+=(--dry-run)
+          fi
+          if [[ "${FORCE_NOTIFY:-false}" == "true" ]]; then
+            args+=(--force-notify)
+          fi
+          python3 skills/openaudit/scripts/watch_diffs.py "${args[@]}" | tee diff-watch-result.json
+
+      - name: Save diff-watch state
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: out/diff-watch/state.json
+          key: diff-watch-state-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Upload diff-watch artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: diff-watch-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            diff-watch-result.json
+            out/diff-watch/preflights
+          if-no-files-found: ignore
+          retention-days: 14

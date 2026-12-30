@@ -105,16 +105,47 @@ gate, and manual submission steps.
 
 ## 5. Watch mode for tracked programs
 
-`watch_diffs.py` polls verified/active/running tracker records with a configured
-`diff.repo`. It uses the same preflight logic, writes a fresh
-`out/{slug}/diff-preflight.{md,json}` when the source surface changes, and sends a
-short alert only when the source-surface fingerprint is new.
+`watch_diffs.py` compares the previous watched commit with the new commit using the
+same preflight logic, writes fresh `diff-preflight.{md,json}` files when the source
+surface changes, and sends a short alert only when the source-surface fingerprint is
+new. Docs-only, test-only, and out-of-scope commits do not alert.
+
+### Cloud watchlist mode (recommended)
+
+The committed lean watchlist is `skills/target-intel/watchlist.json`. The scheduled
+GitHub Actions workflow `.github/workflows/diff-watch.yml` runs every 6 hours and can
+also be dispatched manually (`dry_run` / `force_notify` inputs):
+
+- It clones each configured external repo **on the GitHub runner** into an ephemeral
+  temp directory outside the workspace, shallowly (`--filter=blob:none --depth=200`).
+- First run records a baseline commit per repo; later runs diff `seen_commit..head`,
+  filtered by the watchlist's configured paths/extensions.
+- Dedupe state lives in the runner's Actions cache at `out/diff-watch/state.json`
+  (never committed). Preflight output and the JSON result are uploaded as a workflow
+  artifact; the Telegram alert links the workflow run.
+- Telegram secrets come from repository Actions secrets `TELEGRAM_BOT_TOKEN` and
+  `TELEGRAM_CHAT_ID`. If local env vars are unset, alerts print to stdout and are
+  marked `stdout`; a failed Telegram send keeps the previous commit so the next run
+  retries.
+- Run one or more programs manually (still clones only on the runner, not locally):
+
+```bash
+python3 skills/openaudit/scripts/watch_diffs.py \
+  --watchlist skills/target-intel/watchlist.json \
+  --state out/diff-watch/state.json \
+  --out-root out/diff-watch/preflights --dry-run --json
+```
+
+### Local tracker mode
+
+For a local checkout, `watch_diffs.py` polls verified/active/running tracker records
+with a configured `diff.repo` and `diff.base_ref`/`diff.head_ref`:
 
 ```bash
 # print-only / inspect without marking as delivered:
 python3 skills/openaudit/scripts/watch_diffs.py --dry-run --json
 
-# update remote refs in tracked checkouts, compare, and notify (cron every 6h):
+# update remote refs in tracked checkouts, compare, and notify:
 TELEGRAM_BOT_TOKEN=... TELEGRAM_CHAT_ID=... \
   python3 skills/openaudit/scripts/watch_diffs.py --fetch
 ```
@@ -122,16 +153,14 @@ TELEGRAM_BOT_TOKEN=... TELEGRAM_CHAT_ID=... \
 Configuration rules:
 
 - Read `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` from the environment; never commit
-  them. If they are unset, the alert is printed to stdout and recorded as delivered
-  via `stdout` (configure credentials to send to Telegram).
+  them.
 - State lives at `out/diff-watch/state.json`; alerts are deduplicated by a fingerprint
-  of changed source files/functions/risk tags/lines. Docs-only or test-only commits
-  do not alert.
-- `--dry-run` writes/prints the alert but does not set `notified_fingerprint`, so a
-  later real run still delivers it.
-- `--fetch` runs `git fetch --all --prune` in the tracked local checkout; without it,
-  the watcher only sees refs already present locally.
-- No clone is created inside the repo and no target source is modified. Telegram
-  messages contain only metadata/paths, not exploit details.
+  of changed source files/functions/risk tags/lines.
+- `--dry-run` writes/prints the alert without advancing `seen_commit` or setting
+  `notified_fingerprint`, so a later real run still delivers it.
+- `--fetch` (local mode) runs `git fetch --all --prune` in the tracked local checkout;
+  without it, the watcher only sees refs already present locally.
+- No target clone is created inside the OpenAudit repository and no target source is
+  modified. Telegram messages contain only metadata/paths, not exploit details.
 - `--status` defaults to `verified`, `active`, `running`; leads and stale/rejected/
   submitted programs are ignored unless explicitly selected.

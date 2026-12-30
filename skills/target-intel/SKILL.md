@@ -80,8 +80,25 @@ Rules:
 
 ## Diff watch notifications
 
-For a tracked program, configure the local checkout and moving refs, then let
-`watch_diffs.py` poll for security-relevant source changes:
+The lean committed watchlist is `skills/target-intel/watchlist.json` (program
+policy/scope/payout metadata plus per-repo `diff_repos` with branch, extensions,
+and paths). Scheduled cloud tracking runs via `.github/workflows/diff-watch.yml`
+every 6 hours and on manual dispatch: the workflow clones external repos only on
+the GitHub runner in a temp directory, diffs each repo's previous commit against
+the new branch head, dedupes state in the Actions cache, sends Telegram alerts
+using repository secrets, and uploads preflight artifacts. No target clone is
+kept in OpenAudit.
+
+Manual cloud-mode run (with a local temp state file; use `--dry-run` to inspect):
+
+```bash
+python3 skills/openaudit/scripts/watch_diffs.py \
+  --watchlist skills/target-intel/watchlist.json \
+  --state /tmp/diff-watch-state.json \
+  --out-root /tmp/diff-watch-out --dry-run --json
+```
+
+For local tracker records, configure `diff.repo` and moving refs, then poll:
 
 ```bash
 python3 skills/target-intel/scripts/program_tracker.py upsert --slug acme \
@@ -96,8 +113,9 @@ TELEGRAM_BOT_TOKEN=... TELEGRAM_CHAT_ID=... \
 `watch_diffs.py` watches `verified`/`active`/`running` records only, filters to
 changed source files/functions, deduplicates by source-surface fingerprint in
 `out/diff-watch/state.json`, and writes fresh `diff-preflight.{md,json}` files.
-Keep Telegram secrets in environment variables (never in the repo or tracker).
-See `skills/openaudit/diff-hunting.md` for preflight usage and triage rules.
+Keep Telegram secrets in environment variables/Actions secrets (never in the repo
+or tracker). See `skills/openaudit/diff-hunting.md` for preflight usage and triage
+rules.
 
 ## What it extracts
 
@@ -139,5 +157,7 @@ Tier: **A** >= 70, **B** 50-69, **C** < 50.
 - Freshness is operator-supplied (`--freshness`), not inferred.
 - Tracker/watch are local state helpers, not proof that a program is live or
   payable; re-verify policy/scope and respect each platform's submission rules.
-- `watch_diffs.py --fetch` requires network access and an existing local checkout;
-  it never clones into the OpenAudit repository and never submits findings.
+- `watch_diffs.py --fetch` (local mode) requires network access and an existing
+  local checkout; cloud watchlist mode clones external repos only in an ephemeral
+  temp directory on the runner. It never stores clones in OpenAudit and never
+  submits findings.

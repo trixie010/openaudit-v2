@@ -1,0 +1,378 @@
+{
+  "schema_version": 1,
+  "updated_at": "2026-12-30",
+  "notes": "Verified active self-hosted Web3 cash-bounty programs paid in crypto. No VDPs and no external bounty platforms. Watchlist entries with empty diff_repos need manual policy/source monitoring.",
+  "programs": [
+    {
+      "slug": "safe",
+      "name": "Safe Foundation",
+      "status": "active",
+      "policy_url": "https://docs.safefoundation.org/security/bug-bounty",
+      "submission_route": "Post 1337 SAFE bond on Ethereum via safe-fndn/safe-bug-bounty, then email bounty@safefoundation.org",
+      "chains": ["Ethereum"],
+      "payout": "USDC on Ethereum; Low up to $10k, Medium up to $50k, High up to $1M",
+      "payout_evidence": "Public past-bounties page documents paid reports.",
+      "scope": "Safe Smart Accounts v1.1.1-v1.5.0, officially supported modules (4337/allowances/recovery), Safenet Beta staking",
+      "diff_repos": [
+        {
+          "id": "safe-smart-account",
+          "repo": "https://github.com/safe-fndn/safe-smart-account.git",
+          "branch": "main",
+          "extensions": ".sol",
+          "paths": [
+            "contracts/Safe.sol",
+            "contracts/SafeL2.sol",
+            "contracts/accessors",
+            "contracts/base",
+            "contracts/common",
+            "contracts/external",
+            "contracts/handler",
+            "contracts/interfaces",
+            "contracts/libraries",
+            "contracts/proxies",
+            "contracts/signers"
+          ]
+        },
+        {
+          "id": "safe-modules",
+          "repo": "https://github.com/safe-fndn/safe-modules.git",
+          "branch": "main",
+          "extensions": ".sol",
+          "paths": [
+            "modules/4337/contracts/Safe4337Module.sol",
+            "modules/4337/contracts/SafeModuleSetup.sol",
+            "modules/4337/contracts/interfaces",
+            "modules/allowances/contracts/AllowanceModule.sol",
+            "modules/allowances/contracts/Enum.sol",
+            "modules/allowances/contracts/SignatureDecoder.sol",
+            "modules/recovery/contracts"
+          ]
+        },
+        {
+          "id": "safenet",
+          "repo": "https://github.com/safe-research/safenet.git",
+          "branch": "main",
+          "extensions": ".sol",
+          "paths": ["contracts/src"]
+        }
+      ]
+    },
+    {
+      "slug": "ethereum-foundation",
+      "name": "Ethereum Foundation",
+      "status": "active",
+      "policy_url": "https://ethereum.org/bug-bounty",
+      "submission_route": "https://bbp-form.ethereum.org/",
+      "chains": ["Ethereum", "Ethereum protocol clients and testnets"],
+      "payout": "ETH after validation; up to $1,000,000 plus leaderboard",
+      "payout_evidence": "Established program with open submission form and ETH rewards.",
+      "scope": "Protocol clients, languages, specs, EIPs; Glamsterdam specs/EIPs at 0.5x; web/DNS/email/ERC-20/ENS out of scope",
+      "diff_repos": [
+        {
+          "id": "ef-execution-specs",
+          "repo": "https://github.com/ethereum/execution-specs.git",
+          "branch": "forks/bogota",
+          "extensions": ".py",
+          "paths": ["src/ethereum"]
+        },
+        {
+          "id": "ef-consensus-specs",
+          "repo": "https://github.com/ethereum/consensus-specs.git",
+          "branch": "master",
+          "extensions": ".py",
+          "paths": ["specs"]
+        }
+      ]
+    },
+    {
+      "slug": "frax",
+      "name": "Frax Finance",
+      "status": "active",
+      "policy_url": "https://docs.frax.com/protocol/security/bugbounty",
+      "submission_route": "Single secret GitHub Gist with runnable PoC, affected addresses, and frontier-model adversarial self-check; share link through any contact channel",
+      "chains": ["Ethereum", "Fraxtal", "arbitrum", "other live Frax deployments"],
+      "payout": "frxUSD + FRAX; lower of 10% of exploit or $10M, immediate or max 5-day turnaround",
+      "payout_evidence": "Established large program; policy guarantees immediate or max 5-day payout.",
+      "scope": "Live on-chain smart contracts managing Frax/user value: Fraxswap, Fraxlend, frxETH, FraxNet, Flox, FXB, Hop, etc.; web/off-chain out",
+      "diff_repos": [
+        {
+          "id": "frax-solidity",
+          "repo": "https://github.com/FraxFinance/frax-solidity.git",
+          "branch": "master",
+          "extensions": ".sol",
+          "paths": ["src/hardhat/contracts"]
+        }
+      ]
+    },
+    {
+      "slug": "kyberswap",
+      "name": "KyberSwap",
+      "status": "active",
+      "policy_url": "https://docs.kyberswap.com/security/bug-bounty-program",
+      "submission_route": "Email security@kyber.network",
+      "chains": ["Ethereum", "Base", "BSC", "Arbitrum", "Avalanche", "Polygon", "Optimism"],
+      "payout": "USDC; smart-contract Critical 10% of funds at risk (up to $5k for theft/freeze, up to $1k for insolvency); High/Medium per policy table",
+      "payout_evidence": "Established program; all rewards paid in USDC; active contract repos through Dec 2026.",
+      "scope": "Smart contracts, website, production systems, user journey",
+      "diff_repos": [
+        {
+          "id": "kyberswap-aggregation-router",
+          "repo": "https://github.com/KyberNetwork/ks-aggregation-router.git",
+          "branch": "main",
+          "extensions": ".sol",
+          "paths": ["src"]
+        },
+        {
+          "id": "kyberswap-dex-aggregation-router-v2",
+          "repo": "https://github.com/KyberNetwork/ks-dex-aggregation-router-v2-sc.git",
+          "branch": "main",
+          "extensions": ".sol",
+          "paths": ["src"]
+        },
+        {
+          "id": "kyberswap-zap-aggregation",
+          "repo": "https://github.com/KyberNetwork/ks-zap-aggregation-public-sc.git",
+          "branch": "main",
+          "extensions": ".sol",
+          "paths": ["src"]
+        },
+        {
+          "id": "kyberswap-smart-intent",
+          "repo": "https://github.com/KyberNetwork/smart-intent-sc.git",
+          "branch": "main",
+          "extensions": ".sol",
+          "paths": ["src"]
+        },
+        {
+          "id": "kyberswap-allowance-hub",
+          "repo": "https://github.com/KyberNetwork/ks-allowance-hub.git",
+          "branch": "main",
+          "extensions": ".sol",
+          "paths": ["src"]
+        },
+        {
+          "id": "kyberswap-distribution",
+          "repo": "https://github.com/KyberNetwork/ks-distribution-sc.git",
+          "branch": "main",
+          "extensions": ".sol",
+          "paths": ["src"]
+        },
+        {
+          "id": "kyberswap-exclusive-amm",
+          "repo": "https://github.com/KyberNetwork/kyber-exclusive-amm-sc.git",
+          "branch": "main",
+          "extensions": ".sol",
+          "paths": ["src"]
+        },
+        {
+          "id": "kyberswap-common-sc",
+          "repo": "https://github.com/KyberNetwork/ks-common-sc.git",
+          "branch": "main",
+          "extensions": ".sol",
+          "paths": ["src"]
+        },
+        {
+          "id": "kyberswap-rfq-extension",
+          "repo": "https://github.com/KyberNetwork/rfq-extension-sc.git",
+          "branch": "main",
+          "extensions": ".sol",
+          "paths": ["src"]
+        }
+      ]
+    },
+    {
+      "slug": "tether",
+      "name": "Tether",
+      "status": "active",
+      "policy_url": "https://tether.to/en/bug-bounty",
+      "submission_route": "Bottom-of-page report form on tether.to",
+      "chains": ["Ethereum", "Tron", "Solana", "other Tether token chains"],
+      "payout": "USDt, Bitcoin, or other digital token at Tether's discretion; web RP1 $1k-$10k+, smart contracts RP1 up to $10M / 10% of funds affected",
+      "payout_evidence": "Established program; policy specifies crypto payouts; may request KYC/payment info.",
+      "scope": "tether.to, app.tether.to, Tether token smart contracts",
+      "diff_repos": [],
+      "watch_note": "No official public Tether token Solidity repo found; manual policy/source monitoring only."
+    },
+    {
+      "slug": "brainchain",
+      "name": "BrainChain",
+      "status": "active",
+      "policy_url": "https://github.com/usebrainchain/brainchain/blob/main/SECURITY.md",
+      "submission_route": "GitHub private vulnerability advisory on usebrainchain/brainchain or email security@usebrainchain.com",
+      "chains": ["Base", "Robinhood Chain"],
+      "payout": "USDC on Base or USDG on Robinhood Chain; up to $1,000 exploit / $250 confirmed bug, max $1,500 awards/month",
+      "payout_evidence": "Docs security page documents four awards, three already paid; round open until 2027-01-31 23:59 UTC.",
+      "scope": "Mainnet src/ contracts, brain service/API, x402 desk, tool key/fund bugs",
+      "diff_repos": [
+        {
+          "id": "brainchain",
+          "repo": "https://github.com/usebrainchain/brainchain.git",
+          "branch": "main",
+          "extensions": ".sol",
+          "paths": [
+            "src/DecisionExecutor.sol",
+            "src/DecisionLog.sol",
+            "src/GuardianGate.sol",
+            "src/Inscriptions.sol",
+            "src/ModelRegistry.sol",
+            "src/PayoutPreferences.sol",
+            "src/ProofIndex.sol",
+            "src/TaskBoard.sol",
+            "src/TdPolicyAttestation.sol",
+            "src/desks",
+            "src/escrow",
+            "src/evaluators",
+            "src/float",
+            "src/flywheel",
+            "src/interfaces",
+            "src/rewards",
+            "src/safe"
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "limitorder",
+      "name": "LimitOrder (Open Limit Order)",
+      "status": "active",
+      "policy_url": "https://docs.limitorder.org/security/overview/bug-bounty",
+      "submission_route": "GitHub private vulnerability report on limitorder-org/v1-core or v1-periphery, or email contact@limitorder.org",
+      "chains": ["Ethereum", "Base", "Robinhood Chain", "BNB Smart Chain"],
+      "payout": "USDC on Ethereum; $5,000-$20,000 (10% of funds at risk, floor $5k)",
+      "payout_evidence": "Active program with detailed terms and Dec 2026 audits; no nonpayment reports found.",
+      "scope": "OloBook core, extension, OloRouter, BrokerFactory, FlipStrategyFactory and clones; app/API/indexer/scripts/tests/docs/OloSentinel out",
+      "diff_repos": [
+        {
+          "id": "limitorder-core",
+          "repo": "https://github.com/limitorder-org/v1-core.git",
+          "branch": "main",
+          "extensions": ".sol",
+          "paths": ["src"]
+        },
+        {
+          "id": "limitorder-periphery",
+          "repo": "https://github.com/limitorder-org/v1-periphery.git",
+          "branch": "main",
+          "extensions": ".sol",
+          "paths": ["src"]
+        }
+      ]
+    },
+    {
+      "slug": "splits",
+      "name": "Splits",
+      "status": "active",
+      "policy_url": "https://github.com/0xSplits/splits-contracts-monorepo/blob/main/SECURITY.md",
+      "submission_route": "Email security@splits.org",
+      "chains": ["Base", "Optimism"],
+      "payout": "USDC on Base or Optimism, up to $50,000; Critical/High only, no minimum",
+      "payout_evidence": "Program since Sep 2025; policy updated Dec 2026; no nonpayment reports found.",
+      "scope": "Deployed treasury smart vaults/modules (packages/smart-vaults, packages/smart-vault-modules) and Splits app/API; protocol contracts out of scope (SEAL 911 only)",
+      "diff_repos": [
+        {
+          "id": "splits",
+          "repo": "https://github.com/0xSplits/splits-contracts-monorepo.git",
+          "branch": "main",
+          "extensions": ".sol",
+          "paths": [
+            "packages/smart-vaults/src",
+            "packages/smart-vault-modules/src"
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "unrig",
+      "name": "Unrig Protocol",
+      "status": "active",
+      "policy_url": "https://github.com/UnrigProtocol/unrig-contracts/blob/main/docs/bug-bounty.md",
+      "submission_route": "Email security@unrig.io",
+      "chains": ["Ethereum"],
+      "payout": "USDC on Ethereum; Critical min $50k max $200k, High $10k-$50k, Medium $2k-$10k, Low $500-$2k; KYC required",
+      "payout_evidence": "New program launched Dec 2026; payout terms published; no nonpayment reports found.",
+      "scope": "v1.0.0 contracts deployed on Ethereum mainnet 14 Dec 2026 (19 contracts)",
+      "diff_repos": [
+        {
+          "id": "unrig",
+          "repo": "https://github.com/UnrigProtocol/unrig-contracts.git",
+          "branch": "main",
+          "extensions": ".sol",
+          "paths": ["src"]
+        }
+      ]
+    },
+    {
+      "slug": "klima",
+      "name": "Klima Protocol",
+      "status": "active",
+      "policy_url": "https://docs.klimaprotocol.com/reference/bug-bounty-programme",
+      "submission_route": "Email security@klimaprotocol.com; first line must be tx hash of fresh 1-tonne UCR credit retirement within 30 minutes (non-refundable)",
+      "chains": ["Base"],
+      "payout": "USDC on Base, up to $20,000; discretionary, no guaranteed minimum; sanctions/basic details screening",
+      "payout_evidence": "Status Active, updated 2026-11-01; no nonpayment reports found.",
+      "scope": "Klima v2 contracts deployed on Base mainnet",
+      "diff_repos": [
+        {
+          "id": "klima",
+          "repo": "https://github.com/KlimaDAO/protocol-v2-core.git",
+          "branch": "main",
+          "extensions": ".sol",
+          "paths": ["src"]
+        }
+      ]
+    },
+    {
+      "slug": "clearpool",
+      "name": "Clearpool",
+      "status": "active",
+      "policy_url": "https://docs.clearpool.finance/clearpool/security/bug-bounty",
+      "submission_route": "GitHub Discussions bug-reports category: https://github.com/orgs/clearpool-finance/discussions/categories/bug-reports",
+      "chains": ["Ethereum", "Polygon", "Polygon zkEVM", "Optimism", "Mantle"],
+      "payout": "CPOOL or USDC; minimum payout 500 USDC; Ethereum payout address required",
+      "payout_evidence": "Ongoing program with public bug-report discussions visible; no nonpayment reports found.",
+      "scope": "Clearpool protocol, infrastructure, and web scope per policy",
+      "diff_repos": [],
+      "watch_note": "No official public core protocol Solidity repo identified; monitor GitHub discussions/policy manually."
+    },
+    {
+      "slug": "recoup",
+      "name": "Recoup",
+      "status": "active",
+      "policy_url": "https://github.com/thedelph/recoup-contracts/blob/main/SECURITY.md",
+      "submission_route": "GitHub private vulnerability report on thedelph/recoup-contracts or email security@recoup.fi for active exploit",
+      "chains": ["Base"],
+      "payout": "USDC on Base within 15 days; Critical up to $2,500, High $100-$250, Medium $50",
+      "payout_evidence": "Bug-bounty findings credited in Nov 2026 PR #80; policy promises payment; no nonpayment reports found.",
+      "scope": "Deployed Base mainnet contracts (16 accounts listed by Safe Harbor agreement; live src/ deployments)",
+      "diff_repos": [
+        {
+          "id": "recoup",
+          "repo": "https://github.com/thedelph/recoup-contracts.git",
+          "branch": "main",
+          "extensions": ".sol",
+          "paths": ["src"]
+        }
+      ]
+    },
+    {
+      "slug": "o1-exchange",
+      "name": "o1 Exchange (o1 Terminal)",
+      "status": "active",
+      "policy_url": "https://docs.o1.exchange/community/bug-bounty",
+      "submission_route": "X DM @o1_exchange; contract repo also has GitHub private advisories at o1exchange/o1-launch-contracts",
+      "chains": ["Base", "BSC", "Monad", "Arc", "X Layer", "Elysium", "Ink", "Robinhood Chain"],
+      "payout": "USDC or ETH; High $1,000-$5,000, Medium $500-$1,000, Low $100-$500",
+      "payout_evidence": "New program (docs updated Nov 2026); no nonpayment reports found; payout after attack/solution docs and no follow-up attack for 1 month.",
+      "scope": "Smart contract vulnerabilities, trading engine exploits, authentication bypass, fund/oracle manipulation, XSS, SQLi, RCE per policy",
+      "diff_repos": [
+        {
+          "id": "o1-launch-contracts",
+          "repo": "https://github.com/o1exchange/o1-launch-contracts.git",
+          "branch": "main",
+          "extensions": ".sol",
+          "paths": ["src"]
+        }
+      ]
+    }
+  ]
+}

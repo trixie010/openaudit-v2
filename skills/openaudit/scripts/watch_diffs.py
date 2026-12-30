@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
 """Watch tracked programs for new security-relevant source diffs.
 
-Reads verified/active tracker records that have a local ``diff.repo`` and
-``diff.base_ref`` (or fallback ``diff.base_commit``) plus ``diff.head_ref``,
+Local mode reads verified/active tracker records that have a local ``diff.repo``
+and ``diff.base_ref`` (or fallback ``diff.base_commit``) plus ``diff.head_ref``,
 compares them with ``diff_hunt.py``, and notifies on Telegram only when the
 changed source surface/fingerprint is new.
 
-State is stored at ``out/diff-watch/state.json`` so alerts are deduplicated.
-No clone is created: point ``diff.repo`` at an existing local checkout. Use
-``--fetch`` to update its remote refs before comparing.
+Cloud mode (``--watchlist watchlist.json``) reads a committed watchlist, clones
+each external repository into a temporary directory outside the workspace, and
+watches new commits on each configured branch. No target clone is stored in
+OpenAudit.
 
-Example cron entry (every 6 hours):
-  python3 skills/openaudit/scripts/watch_diffs.py --fetch
+State is stored at ``out/diff-watch/state.json`` so alerts are deduplicated.
 
 Telegram configuration (env vars, never committed):
   export TELEGRAM_BOT_TOKEN=...
@@ -23,6 +23,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -98,6 +99,96 @@ def load_programs(store, statuses, slugs):
             continue
         programs.append(record)
     return programs
+
+
+def load_watchlist(path):
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    programs = data.get("programs") if isinstance(data, dict) else data
+    if not isinstance(programs, list):
+        raise ValueError("watchlist must contain a programs list")
+    return programs
+
+
+def expand_watchlist(programs, statuses, slugs):
+    wanted = set(slugs or [])
+    watches = []
+    seen_ids = set()
+    for program in programs:
+        if not isinstance(program, dict):
+            continue
+        program_slug = (program.get("slug") or "").strip()
+        if not program_slug:
+            continue
+        if program.get("status", "active") not in statuses:
+            continue
+        for repo in program.get("diff_repos") or []:
+            if not isinstance(repo, dict):
+                continue
+            repo_url = (repo.get("repo") or repo.get("url") or "").strip()
+            if not repo_url:
+                continue
+            branch = (repo.get("branch") or "main").strip()
+            default_id = program_slug + "-" + repo_url.rstrip("/").rsplit("/", 1)[-1]
+            watch_id = (repo.get("id") or default_id).strip().removesuffix(".git")
+            if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", watch_id):
+                raise ValueError(f"invalid watch id {watch_id!r}")
+            if watch_id in seen_ids:
+                raise ValueError(f"duplicate watch id {watch_id!r}")
+            seen_ids.add(watch_id)
+            if wanted and watch_id not in wanted and program_slug not in wanted:
+                continue
+            paths = [str(p).strip() for p in (repo.get("paths") or []) if str(p).strip()]
+            watches.append({
+                "id": watch_id,
+                "program": program_slug,
+                "name": (program.get("name") or program_slug).strip(),
+                "repo": repo_url,
+                "branch": branch,
+                "extensions": (repo.get("extensions") or ".sol").strip(),
+                "paths": paths,
+            })
+    return watches
+
+
+def clone_watch_repo(repo_url, branch, dest, timeout=240):
+    env = dict(os.environ)
+    env.setdefault("GIT_TERMINAL_PROMPT", "0")
+    cmd = [
+        "git", "clone", "--quiet", "--filter=blob:none", "--no-checkout",
+        "--single-branch", "--branch", branch, "--depth=200",
+        repo_url, str(dest),
+    ]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        raise GitError(f"git clone timed out for {repo_url}@{branch}") from exc
+    if proc.returncode != 0:
+        detail = proc.stderr.strip().splitlines()[-1] if proc.stderr.strip() else "unknown error"
+        raise GitError(f"git clone failed for {repo_url}@{branch}: {detail[:300]}")
+
+
+def fetch_commit(repo, commit, timeout=120):
+    env = dict(os.environ)
+    env.setdefault("GIT_TERMINAL_PROMPT", "0")
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(repo), "fetch", "--quiet", "--depth=1", "origin", commit],
+            capture_output=True, text=True, env=env, timeout=timeout,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise GitError(f"git fetch timed out for {commit[:10]}") from exc
+    if proc.returncode != 0:
+        detail = proc.stderr.strip().splitlines()[-1] if proc.stderr.strip() else "unknown error"
+        raise GitError(f"git fetch failed for {commit[:10]}: {detail[:300]}")
+
+
+def resolve_remote_head(repo, branch):
+    for ref in (f"refs/remotes/origin/{branch}", "HEAD"):
+        try:
+            return resolve_commit(repo, ref)
+        except GitError:
+            continue
+    raise GitError(f"cannot resolve remote branch {branch!r} in {repo}")
 
 
 def resolve_commit(repo, ref):
@@ -189,6 +280,204 @@ def send_telegram(api_base, token, chat_id, message):
             raise RuntimeError(f"Telegram returned non-JSON: {raw[:200]}") from exc
         if not payload.get("ok"):
             raise RuntimeError(f"Telegram API error: {raw[:300]}")
+
+
+def build_cloud_alert_message(watch, data, preflight_path):
+    files = data.get("files") or []
+    funcs = sum(len(item.get("changed_functions") or []) for item in files)
+    tags = sorted({tag for item in files for tag in (item.get("risk_tags") or {})})
+    div = data.get("divergence") or {}
+    top_files = ", ".join(item["path"] for item in files[:4])
+    if len(files) > 4:
+        top_files += f", +{len(files) - 4} more"
+    lines = [
+        f"[openaudit] {watch['name']} ({watch['id']}) - new source changes",
+        f"{watch['repo']} @ {watch['branch']}",
+        f"{data['base']['sha'][:10]} -> {data['head']['sha'][:10]} "
+        f"({div.get('head_only', 0)} new commit(s))",
+    ]
+    commits = div.get("head_only_commits") or []
+    if commits:
+        lines.append("commits:")
+        lines += [f"  - {commit}" for commit in commits[:5]]
+        if len(commits) > 5:
+            lines.append(f"  - ... +{len(commits) - 5} more")
+    lines += [
+        f"changed: {len(files)} file(s), {funcs} function(s)",
+        f"files: {top_files}",
+        f"tags: {', '.join(tags) or 'none'}",
+        f"preflight: {preflight_path}",
+    ]
+    server = os.environ.get("GITHUB_SERVER_URL", "").strip()
+    repo = os.environ.get("GITHUB_REPOSITORY", "").strip()
+    run_id = os.environ.get("GITHUB_RUN_ID", "").strip()
+    if server and repo and run_id:
+        lines.append(f"run: {server.rstrip('/')}/{repo}/actions/runs/{run_id}")
+    return "\n".join(lines)
+
+
+def check_watch(watch, args, state, token, chat_id, results, clone_root):
+    slug = watch["id"]
+    entry = state["programs"].setdefault(slug, {})
+    same_target = entry.get("repo") == watch["repo"] and entry.get("branch") == watch["branch"]
+    previous_sha = entry.get("seen_commit") if same_target else None
+    dest = Path(clone_root) / slug
+    try:
+        clone_watch_repo(watch["repo"], watch["branch"], dest)
+        head_sha = resolve_remote_head(dest, watch["branch"])
+    except (GitError, OSError) as exc:
+        message = str(exc)
+        entry.update({
+            "repo": watch["repo"],
+            "branch": watch["branch"],
+            "last_checked": now_iso(),
+            "last_error": message,
+        })
+        results["errors"].append({"slug": slug, "error": message})
+        return
+
+    rebaselined = False
+    if previous_sha:
+        try:
+            resolve_commit(dest, previous_sha)
+        except GitError:
+            try:
+                fetch_commit(dest, previous_sha)
+                resolve_commit(dest, previous_sha)
+            except GitError:
+                log(f"[diff-watch] {slug}: previous commit {previous_sha[:10]} is unreachable; rebaselining")
+                previous_sha = None
+                rebaselined = True
+
+    if not previous_sha:
+        reason = "previous commit unreachable; rebaselined" if rebaselined else "baseline"
+        entry.clear()
+        entry.update({
+            "repo": watch["repo"],
+            "branch": watch["branch"],
+            "base_ref": watch["branch"],
+            "head_ref": f"origin/{watch['branch']}",
+            "seen_commit": head_sha,
+            "head_commit": head_sha,
+            "last_checked": now_iso(),
+            "last_error": "",
+        })
+        results["checked"] += 1
+        results["initialized"].append({"slug": slug, "head": head_sha, "reason": reason})
+        return
+
+    if previous_sha == head_sha:
+        entry.update({
+            "repo": watch["repo"],
+            "branch": watch["branch"],
+            "base_ref": watch["branch"],
+            "head_ref": f"origin/{watch['branch']}",
+            "seen_commit": head_sha,
+            "head_commit": head_sha,
+            "last_checked": now_iso(),
+            "last_error": "",
+        })
+        results["checked"] += 1
+        results["unchanged"].append({"slug": slug, "reason": "no new commits"})
+        return
+
+    scope_file = None
+    if watch["paths"]:
+        scope_file = Path(clone_root) / f"{slug}.scope"
+        scope_file.write_text("\n".join(watch["paths"]) + "\n", encoding="utf-8")
+    ns = SimpleNamespace(
+        slug=slug,
+        repo=str(dest),
+        base=previous_sha,
+        head=head_sha,
+        base_label="previous",
+        head_label=f"origin/{watch['branch']}",
+        in_scope_file=str(scope_file) if scope_file else None,
+        extensions=watch["extensions"],
+        blast_radius=False,
+        max_refs=0,
+    )
+    try:
+        data = build_preflight(ns)
+    except (GitError, OSError) as exc:
+        message = str(exc)
+        entry.update({"last_checked": now_iso(), "last_error": message})
+        results["errors"].append({"slug": slug, "error": message})
+        return
+    data["base_label"] = "previous"
+    data["head_label"] = f"origin/{watch['branch']}"
+    fingerprint = surface_fingerprint(data)
+    files = data.get("files") or []
+    next_entry = {
+        "repo": watch["repo"],
+        "branch": watch["branch"],
+        "base_ref": watch["branch"],
+        "head_ref": f"origin/{watch['branch']}",
+        "base_commit": previous_sha,
+        "head_commit": head_sha,
+        "seen_commit": head_sha,
+        "fingerprint": fingerprint,
+        "changed_files": len(files),
+        "changed_functions": sum(
+            len(item.get("changed_functions") or []) for item in files
+        ),
+        "last_checked": now_iso(),
+        "last_error": "",
+    }
+    for key in ("notified_fingerprint", "notified_at", "delivery"):
+        if key in entry:
+            next_entry[key] = entry[key]
+    results["checked"] += 1
+    if not files:
+        entry.clear()
+        entry.update(next_entry)
+        results["unchanged"].append({"slug": slug, "reason": "no changed source files"})
+        return
+    if entry.get("notified_fingerprint") == fingerprint and not args.force_notify:
+        entry.clear()
+        entry.update(next_entry)
+        results["unchanged"].append({"slug": slug, "reason": "same source surface"})
+        return
+
+    preflight_md = Path(args.out_root) / slug / "diff-preflight.md"
+    preflight_json = preflight_md.with_suffix(".json")
+    preflight_md.parent.mkdir(parents=True, exist_ok=True)
+    preflight_md.write_text(render_markdown(data), encoding="utf-8")
+    preflight_json.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    message = build_cloud_alert_message(watch, data, preflight_md)
+    results["messages"][slug] = message
+    if args.dry_run:
+        results["notified"].append({"slug": slug, "delivery": "dry-run"})
+        if not args.json:
+            print(message)
+        return
+    if token and chat_id:
+        try:
+            send_telegram(args.telegram_api_base, token, chat_id, message)
+        except (urllib.error.URLError, RuntimeError, OSError) as exc:
+            entry.update({
+                "last_checked": now_iso(),
+                "last_error": f"telegram send failed: {exc}",
+            })
+            results["errors"].append({"slug": slug, "error": entry["last_error"]})
+            if not args.json:
+                print(message)
+            return
+        next_entry["notified_fingerprint"] = fingerprint
+        next_entry["notified_at"] = now_iso()
+        next_entry["delivery"] = "telegram"
+        delivery = "telegram"
+    else:
+        next_entry["notified_fingerprint"] = fingerprint
+        next_entry["notified_at"] = now_iso()
+        next_entry["delivery"] = "stdout"
+        delivery = "stdout"
+        if not args.json:
+            print(message)
+        log("[diff-watch] TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID not set; printed instead of sending")
+    entry.clear()
+    entry.update(next_entry)
+    results["notified"].append({"slug": slug, "delivery": delivery})
 
 
 def check_program(record, args, state, token, chat_id, results):
@@ -306,6 +595,11 @@ def check_program(record, args, state, token, chat_id, results):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--store", default="out/programs", help="tracker directory")
+    parser.add_argument(
+        "--watchlist",
+        help="committed JSON watchlist; clones each diff repo into a temp dir and "
+             "watches new commits on its branch instead of reading local tracker records",
+    )
     parser.add_argument("--state", default="out/diff-watch/state.json")
     parser.add_argument("--out-root", default="out", help="workspace root for preflight/scope files")
     parser.add_argument("--status", action="append", choices=(
@@ -325,23 +619,35 @@ def main(argv=None):
     state = load_state(state_path)
     results = {
         "checked": 0,
+        "initialized": [],
         "notified": [],
         "unchanged": [],
         "skipped": [],
         "errors": [],
         "messages": {},
     }
-    programs = load_programs(args.store, statuses, args.slug)
-    for record in programs:
-        check_program(record, args, state, token, chat_id, results)
+    if args.watchlist:
+        try:
+            programs = load_watchlist(args.watchlist)
+            watches = expand_watchlist(programs, statuses, args.slug)
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            log(f"[diff-watch] cannot load watchlist {args.watchlist}: {exc}")
+            return 2
+        with tempfile.TemporaryDirectory(prefix="openaudit-diff-watch-") as clone_root:
+            for watch in watches:
+                check_watch(watch, args, state, token, chat_id, results, clone_root)
+    else:
+        programs = load_programs(args.store, statuses, args.slug)
+        for record in programs:
+            check_program(record, args, state, token, chat_id, results)
     save_state(state_path, state)
     if args.json:
         print(json.dumps(results, indent=2))
     else:
         log(
-            "[diff-watch] checked=%d notified=%d unchanged=%d skipped=%d errors=%d"
+            "[diff-watch] checked=%d initialized=%d notified=%d unchanged=%d skipped=%d errors=%d"
             % (
-                results["checked"], len(results["notified"]),
+                results["checked"], len(results["initialized"]), len(results["notified"]),
                 len(results["unchanged"]), len(results["skipped"]), len(results["errors"]),
             )
         )

@@ -228,5 +228,254 @@ class WatchDiffTests(unittest.TestCase):
         self.assertEqual(payload["notified"], [])
 
 
+class WatchlistDiffTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.seed = self.root / "seed"
+        self.seed.mkdir()
+        self.out = self.root / "out"
+        self.state = self.root / "state.json"
+        self.watchlist = self.root / "watchlist.json"
+        self.git("init", "-b", "main")
+        self.git("config", "user.email", "test@example.com")
+        self.git("config", "user.name", "Test")
+        (self.seed / "src").mkdir()
+        (self.seed / "src" / "Vault.sol").write_text(
+            "contract Vault {\n"
+            "    function deposit(uint256 amount) external {\n"
+            "        amount += 0;\n"
+            "    }\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        self.git("add", ".")
+        self.git("commit", "-m", "base")
+        self.base_sha = self.rev_parse("HEAD")
+        self.watchlist.write_text(json.dumps({
+            "schema_version": 1,
+            "programs": [{
+                "slug": "acme",
+                "name": "Acme Protocol",
+                "status": "active",
+                "policy_url": "https://example.com/security",
+                "submission_route": "security@example.com",
+                "chains": ["Ethereum"],
+                "payout": "USDC",
+                "scope": "Vault contracts",
+                "diff_repos": [{
+                    "id": "acme-core",
+                    "repo": str(self.seed),
+                    "branch": "main",
+                    "extensions": ".sol",
+                    "paths": ["src"],
+                }],
+            }],
+        }), encoding="utf-8")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def git(self, *args):
+        return subprocess.run(
+            ["git", "-C", str(self.seed), *args],
+            capture_output=True, text=True, check=True,
+        )
+
+    def rev_parse(self, ref):
+        return self.git("rev-parse", ref).stdout.strip()
+
+    def commit_change(self, path, content, message):
+        target = self.seed / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+        self.git("add", ".")
+        self.git("commit", "-m", message)
+        return self.rev_parse("HEAD")
+
+    def run_watchlist(self, *args, env=None):
+        run_env = dict(os.environ)
+        run_env.pop("TELEGRAM_BOT_TOKEN", None)
+        run_env.pop("TELEGRAM_CHAT_ID", None)
+        if env:
+            run_env.update(env)
+        return subprocess.run(
+            [
+                sys.executable, str(WATCH),
+                "--watchlist", str(self.watchlist),
+                "--state", str(self.state),
+                "--out-root", str(self.out),
+                *args,
+            ],
+            cwd=self.root,
+            env=run_env,
+            capture_output=True,
+            text=True,
+        )
+
+    def state_entry(self):
+        return json.loads(self.state.read_text(encoding="utf-8"))["programs"]["acme-core"]
+
+    def test_baseline_then_new_commit_alerts_once(self):
+        result = self.run_watchlist("--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["checked"], 1)
+        self.assertEqual(payload["notified"], [])
+        self.assertEqual(payload["initialized"][0]["slug"], "acme-core")
+        self.assertEqual(self.state_entry()["seen_commit"], self.base_sha)
+
+        new_sha = self.commit_change(
+            "src/Vault.sol",
+            "contract Vault {\n"
+            "    address owner;\n"
+            "    function deposit(uint256 amount) external {\n"
+            "        require(msg.sender == owner, \"auth\");\n"
+            "        amount += 1;\n"
+            "    }\n"
+            "}\n",
+            "add owner auth",
+        )
+        result = self.run_watchlist("--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["checked"], 1)
+        self.assertEqual(payload["notified"][0], {"slug": "acme-core", "delivery": "stdout"})
+        message = payload["messages"]["acme-core"]
+        self.assertIn("Acme Protocol (acme-core) - new source changes", message)
+        self.assertIn("add owner auth", message)
+        self.assertIn("ACCESS_CONTROL", message)
+        self.assertIn("src/Vault.sol", message)
+        self.assertTrue((self.out / "acme-core" / "diff-preflight.md").exists())
+        self.assertTrue((self.out / "acme-core" / "diff-preflight.json").exists())
+        entry = self.state_entry()
+        self.assertEqual(entry["seen_commit"], new_sha)
+        self.assertEqual(entry["notified_fingerprint"], entry["fingerprint"])
+        self.assertEqual(entry["delivery"], "stdout")
+
+        result = self.run_watchlist("--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["notified"], [])
+        self.assertEqual(payload["unchanged"][0]["reason"], "no new commits")
+
+    def test_out_of_scope_source_and_docs_advance_without_alert(self):
+        self.assertEqual(self.run_watchlist("--json").returncode, 0)
+        commit_sha = self.commit_change("other/Extra.sol", "contract Extra {}\n", "out of scope contract")
+        result = self.run_watchlist("--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["notified"], [])
+        self.assertEqual(payload["unchanged"][0]["reason"], "no changed source files")
+        self.assertEqual(self.state_entry()["seen_commit"], commit_sha)
+
+        commit_sha = self.commit_change("README.md", "docs\n", "docs only")
+        result = self.run_watchlist("--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["notified"], [])
+        self.assertEqual(payload["unchanged"][0]["reason"], "no changed source files")
+        self.assertEqual(self.state_entry()["seen_commit"], commit_sha)
+
+    def test_dry_run_does_not_advance_seen_commit(self):
+        self.assertEqual(self.run_watchlist("--json").returncode, 0)
+        new_sha = self.commit_change(
+            "src/Vault.sol",
+            "contract Vault {\n"
+            "    address owner;\n"
+            "    function deposit(uint256 amount) external {\n"
+            "        require(msg.sender == owner, \"auth\");\n"
+            "        amount += 1;\n"
+            "    }\n"
+            "}\n",
+            "dry run alert",
+        )
+        result = self.run_watchlist("--dry-run", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["notified"][0]["delivery"], "dry-run")
+        self.assertEqual(self.state_entry()["seen_commit"], self.base_sha)
+        self.assertNotIn("notified_fingerprint", self.state_entry())
+
+        result = self.run_watchlist("--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["notified"][0]["delivery"], "stdout")
+        self.assertEqual(self.state_entry()["seen_commit"], new_sha)
+
+    def test_telegram_failure_keeps_previous_commit_for_retry(self):
+        self.assertEqual(self.run_watchlist("--json").returncode, 0)
+        new_sha = self.commit_change(
+            "src/Vault.sol",
+            "contract Vault {\n"
+            "    address owner;\n"
+            "    function deposit(uint256 amount) external {\n"
+            "        require(msg.sender == owner, \"auth\");\n"
+            "        amount += 1;\n"
+            "    }\n"
+            "}\n",
+            "telegram retry change",
+        )
+        env = {"TELEGRAM_BOT_TOKEN": "TEST_TOKEN", "TELEGRAM_CHAT_ID": "12345"}
+        result = self.run_watchlist(
+            "--telegram-api-base", "http://127.0.0.1:1", "--json", env=env,
+        )
+        self.assertEqual(result.returncode, 1)
+        payload = json.loads(result.stdout)
+        self.assertIn("telegram send failed", payload["errors"][0]["error"])
+        self.assertEqual(self.state_entry()["seen_commit"], self.base_sha)
+
+        Handler.requests = []
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            base_url = f"http://127.0.0.1:{server.server_port}"
+            result = self.run_watchlist("--telegram-api-base", base_url, "--json", env=env)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            payload = json.loads(result.stdout)
+            self.assertEqual(payload["notified"][0]["delivery"], "telegram")
+            self.assertEqual(len(Handler.requests), 1)
+            self.assertEqual(self.state_entry()["seen_commit"], new_sha)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)
+
+
+class WatchlistFileTests(unittest.TestCase):
+    def test_repo_watchlist_is_valid_and_active(self):
+        path = ROOT / "skills" / "target-intel" / "watchlist.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(data["schema_version"], 1)
+        programs = data["programs"]
+        self.assertTrue(programs)
+        slugs = set()
+        watch_ids = set()
+        repo_count = 0
+        for program in programs:
+            slug = program["slug"]
+            self.assertNotIn(slug, slugs)
+            slugs.add(slug)
+            self.assertEqual(program["status"], "active")
+            for field in ("name", "policy_url", "submission_route", "payout",
+                          "payout_evidence", "scope"):
+                self.assertTrue(str(program.get(field, "")).strip(), (slug, field))
+            for repo in program.get("diff_repos") or []:
+                repo_count += 1
+                self.assertTrue(repo.get("repo", "").startswith("https://"), (slug, repo))
+                self.assertTrue(repo.get("branch", "").strip(), (slug, repo))
+                extensions = repo.get("extensions", "").split(",")
+                self.assertTrue(extensions)
+                for extension in extensions:
+                    self.assertTrue(extension.startswith("."), (slug, extension))
+                self.assertTrue(repo.get("paths"), (slug, repo))
+                watch_id = repo.get("id", "")
+                self.assertRegex(watch_id, r"^[a-z0-9][a-z0-9-]*$")
+                self.assertNotIn(watch_id, watch_ids)
+                watch_ids.add(watch_id)
+        self.assertGreater(repo_count, 0)
+
+
 if __name__ == "__main__":
     unittest.main()
