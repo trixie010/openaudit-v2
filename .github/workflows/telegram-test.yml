@@ -1,0 +1,71 @@
+name: Telegram notification test
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  telegram-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send test message
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import sys
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+
+          token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+          chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+          missing = [name for name, value in (
+              ("TELEGRAM_BOT_TOKEN", token),
+              ("TELEGRAM_CHAT_ID", chat_id),
+          ) if not value]
+          if missing:
+              print("Missing repository secret(s): " + ", ".join(missing))
+              sys.exit(1)
+
+          body = urllib.parse.urlencode({
+              "chat_id": chat_id,
+              "text": "OpenAudit Telegram test: connection works.",
+              "disable_web_page_preview": "true",
+          }).encode("utf-8")
+          request = urllib.request.Request(
+              "https://api.telegram.org/bot" + token + "/sendMessage",
+              data=body,
+              headers={"Content-Type": "application/x-www-form-urlencoded"},
+              method="POST",
+          )
+          try:
+              with urllib.request.urlopen(request, timeout=20) as response:
+                  raw = response.read().decode("utf-8", errors="replace")
+          except urllib.error.HTTPError as exc:
+              try:
+                  detail = json.loads(exc.read().decode("utf-8", errors="replace"))
+              except Exception:
+                  detail = {}
+              print("Telegram HTTP %s: %s" % (
+                  exc.code, detail.get("description", "request failed"),
+              ))
+              sys.exit(1)
+          except Exception as exc:
+              print("Telegram request failed: %s" % type(exc).__name__)
+              sys.exit(1)
+
+          try:
+              payload = json.loads(raw)
+          except json.JSONDecodeError:
+              print("Telegram returned non-JSON response")
+              sys.exit(1)
+          if not payload.get("ok"):
+              print("Telegram API error: %s" % payload.get("description", "unknown"))
+              sys.exit(1)
+          print("Telegram test message sent successfully.")
+          PY
