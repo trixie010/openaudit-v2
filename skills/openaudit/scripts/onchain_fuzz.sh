@@ -16,7 +16,7 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
-OUT=""
+OUT="${OUT:-}"
 SLUG=""
 CHAIN="1"
 BLOCK_ARG=""
@@ -100,8 +100,6 @@ BLOCK="${BLOCK_ARG:-$(cast block-number --rpc-url "$RPC" 2>/dev/null)}"
 [ -n "$BLOCK" ] || die "could not read block number"
 TARGETS="$(IFS=,; echo "${TARGETS_ARR[*]}")"
 
-OUT="${OUT:-$ROOT/out/$SLUG/fuzz}"
-mkdir -p "$OUT"
 CHAIN_ID="$(python3 - "$CHAIN" "$CHAINS_FILE" <<'PY'
 import json, sys
 chain, path = sys.argv[1], sys.argv[2]
@@ -128,6 +126,9 @@ fi
 ANVIL_PID=""
 cleanup() { [ -n "$ANVIL_PID" ] && kill "$ANVIL_PID" 2>/dev/null || true; }
 trap cleanup EXIT
+
+OUT="${OUT:-$ROOT/out/$SLUG/fuzz}"
+mkdir -p "$OUT"
 
 write_readme() {
   cat > "$OUT/README.md" <<EOF

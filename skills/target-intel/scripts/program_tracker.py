@@ -123,6 +123,7 @@ def empty_record(slug):
             "notes": "",
         },
         "scopes": [],
+        "scope_snapshots": [],
         "deadlines": {
             "opens": "",
             "closes": "",
@@ -192,7 +193,11 @@ def infer_scope_kind(value):
 def normalize_scope(item):
     if isinstance(item, str):
         value = item.strip()
-        return {"kind": infer_scope_kind(value), "value": value, "chain": "", "commit": "", "notes": ""}
+        return {
+            "kind": infer_scope_kind(value), "value": value, "chain": "",
+            "commit": "", "notes": "", "proxy_type": "",
+            "implementation": "", "beacon": "", "label": "",
+        }
     if not isinstance(item, dict) or not (item.get("value") or "").strip():
         return None
     value = item["value"].strip()
@@ -202,22 +207,73 @@ def normalize_scope(item):
         "chain": (item.get("chain") or "").strip(),
         "commit": (item.get("commit") or "").strip(),
         "notes": (item.get("notes") or "").strip(),
+        "proxy_type": (item.get("proxy_type") or "").strip(),
+        "implementation": (item.get("implementation") or "").strip(),
+        "beacon": (item.get("beacon") or "").strip(),
+        "label": (item.get("label") or item.get("name") or "").strip(),
     }
+
+
+def scope_key(item):
+    key = (item["kind"], item["value"], item["chain"], item["commit"])
+    return key
 
 
 def merge_scopes(existing, incoming):
     out = []
-    seen = set()
+    by_key = {}
     for raw in list(existing or []) + list(incoming or []):
         item = normalize_scope(raw)
         if not item:
             continue
-        key = (item["kind"], item["value"], item["chain"], item["commit"])
-        if key in seen:
+        key = scope_key(item)
+        if key in by_key:
+            # Later imports may enrich proxy metadata without duplicating the scope.
+            for field in ("proxy_type", "implementation", "beacon", "label", "notes"):
+                if item.get(field):
+                    by_key[key][field] = item[field]
             continue
-        seen.add(key)
+        by_key[key] = item
         out.append(item)
     return out
+
+
+def record_scope_snapshot(record, previous_scopes=None):
+    """Persist the resulting scopes and report additions/removals separately."""
+    current = merge_scopes([], record.get("scopes") or [])
+    if previous_scopes is None:
+        previous_scopes = []
+    previous = merge_scopes([], previous_scopes)
+    prev_map = {scope_key(item): item for item in previous}
+    cur_map = {scope_key(item): item for item in current}
+    added = [cur_map[k] for k in cur_map if k not in prev_map]
+    removed = [prev_map[k] for k in prev_map if k not in cur_map]
+    record["scopes"] = current
+    snaps = record.setdefault("scope_snapshots", [])
+    if not snaps or added or removed:
+        snaps.append({
+            "ts": now_iso(),
+            "scopes": current,
+            "added": added,
+            "removed": removed,
+        })
+    for label, items in (("added", added), ("removed", removed)):
+        if items:
+            described = ", ".join(
+                f"{item['kind']}:{item['value']}" for item in items
+            )
+            print(
+                f"[tracker] {record.get('slug', '?')}: scopes {label}: {described}",
+                file=sys.stderr,
+            )
+    return added, removed
+
+
+def previous_scope_snapshot(record):
+    snaps = record.get("scope_snapshots") or []
+    if snaps and isinstance(snaps[-1], dict):
+        return snaps[-1].get("scopes") or []
+    return record.get("scopes") or []
 
 
 def infer_submission_method(route):
@@ -360,6 +416,7 @@ def cmd_upsert(args):
     path = record_path(args.store, slug)
     existed = path.exists()
     record = load_record(args.store, slug) if existed else empty_record(slug)
+    previous_scopes = previous_scope_snapshot(record) if existed else []
     old_status = record.get("status", "lead")
     existing_scopes = record.get("scopes", [])
     record = deep_merge(record, incoming)
@@ -368,6 +425,7 @@ def cmd_upsert(args):
     else:
         record["scopes"] = merge_scopes(existing_scopes, incoming.get("scopes", []))
     record["slug"] = slug
+    record_scope_snapshot(record, previous_scopes)
     if "host_type" in incoming and incoming["host_type"] not in HOST_TYPES:
         raise ValueError("invalid host_type: " + str(incoming["host_type"]))
     if "program_type" in incoming and incoming["program_type"] not in PROGRAM_TYPES:
@@ -490,6 +548,7 @@ def cmd_import_intel(args):
     path = record_path(args.store, slug)
     existed = path.exists()
     record = load_record(args.store, slug) if existed else empty_record(slug)
+    previous_scopes = previous_scope_snapshot(record) if existed else []
     old_status = record.get("status", "lead")
     if args.name:
         record["name"] = args.name
@@ -517,7 +576,11 @@ def cmd_import_intel(args):
         scopes.append({"kind": "contract", "value": address})
     if args.scope:
         scopes.extend({"value": value} for value in args.scope)
-    record["scopes"] = merge_scopes(record.get("scopes", []), scopes)
+    if getattr(args, "replace_scopes", False):
+        record["scopes"] = merge_scopes([], scopes)
+    else:
+        record["scopes"] = merge_scopes(record.get("scopes", []), scopes)
+    record_scope_snapshot(record, previous_scopes)
     if intel.get("payouts"):
         record["payouts"] = intel["payouts"]
     summary = {
@@ -602,6 +665,7 @@ def cmd_import_security_txt(args):
     path = record_path(args.store, slug)
     existed = path.exists()
     record = load_record(args.store, slug) if existed else empty_record(slug)
+    previous_scopes = previous_scope_snapshot(record) if existed else []
     old_status = record.get("status", "lead")
     record["name"] = args.name or record.get("name") or slug
     record["organization"] = args.organization or record.get("organization") or ""
@@ -620,6 +684,7 @@ def cmd_import_security_txt(args):
         record["scopes"] = merge_scopes(record["scopes"], [
             {"kind": "repo", "value": value} for value in args.repo
         ])
+    record_scope_snapshot(record, previous_scopes)
     expires = (fields.get("expires") or [""])[0]
     discovery = {
         "security_txt": {key: values for key, values in fields.items()},
@@ -735,6 +800,8 @@ def build_parser():
     import_intel.add_argument("--submission-route")
     import_intel.add_argument("--submission-method", choices=SUBMISSION_METHODS)
     import_intel.add_argument("--scope", action="append")
+    import_intel.add_argument("--replace-scopes", action="store_true",
+                              help="replace existing scopes with the scopes from this intel import")
     import_intel.add_argument("--note")
     import_intel.set_defaults(func=cmd_import_intel)
 

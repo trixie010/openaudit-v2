@@ -101,7 +101,7 @@ def disasm_selectors(code: str) -> tuple[dict[str, dict], bool]:
     return found, heuristic
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
@@ -120,7 +120,7 @@ def main() -> int:
     ap.add_argument("--no-evmole", action="store_true")
     ap.add_argument("--allow-no-abi", action="store_true")
     ap.add_argument("--json", action="store_true")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
     if bool(args.address) == bool(args.code):
         sys.exit("provide exactly one of --address or --code")

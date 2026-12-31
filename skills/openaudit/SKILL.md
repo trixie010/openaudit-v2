@@ -402,7 +402,9 @@ proposed harm; the pass may set `severity_claim` but must not withhold a mechani
 fixture: 11 promote, 1 hold-open, 0 valid. A dismissed root that was named and cleared is a
 promotion miss, not a discovery miss; track it separately from not-found roots. Lint the ledger
 with `python templates/dismissal_lint.py out/{slug}/reports/dismissal-ledger.csv --target-root <target>`;
-a `valid` row without a real `.sol:line` anchor or with a forbidden reason exits nonzero.
+a `valid` row without a real `.sol:line` anchor or with a forbidden reason exits nonzero. With
+`--target-root`, blank/comment lines, pragma/import headers, and anchors outside the named function
+are printed as advisory `WARN` lines; add `--strict-anchors` to make those fail a release gate.
 Promotion is not the end: all 12 rows were PoC'd, and the assisted union reached
 88% recall / 76% PoC-backed. Quote that only as a promotion ceiling; the blind run
 stayed at 40% / 28%. Use `evalctl.py funnel` to separate surface from promotion;
@@ -1007,6 +1009,17 @@ written/passing/executable/differential; `confirmed-read` is NOT submission-grad
 `out/{slug}/review/poc_queue.json` for the confirmed candidates that already have impact/evidence
 but still need a PoC. The queue is ordered High before Medium and excludes generic/admin claims
 that need impact scoping first. Work it top-down in Step 6; do not re-discover the same queue:
+
+Optional second-pass semantic dedup: pass
+`--semantic-judge-cmd "<command>"` (any program implementing the judge stdin/stdout JSON contract
+used by `skills/eval-harness/scripts/judge_llm.py` and `judge_opencode.py`: stdin
+`{"produced": ..., "truth": ..., "similarity": ...}` -> stdout `{"match": bool, "reason": str}`).
+TF-IDF stays the cheap prefilter: only domain-overlapping pairs (same file/stem or vulnerability
+type token) below `--dup-threshold` / `--intra-threshold` are sent to the judge, capped by
+`--semantic-top-k` and `--semantic-max-checks`. A judge error disables the semantic pass for the
+rest of the run with a warning and never hides lexical matches. Add `--sort-by-novelty` to put
+confirmed findings with an empty `corpus_context` first in `poc_queue.json`; that is only an
+ordering signal for PoC work, never proof of novelty and never a waiver of the review gate.
 
 - `duplicate` - matches a submitted finding, prior audit, corpus entry, an earlier candidate, or a
   past institutional-memory `duplicate`/`accepted` entry. Drop, or reframe ONLY if the root cause

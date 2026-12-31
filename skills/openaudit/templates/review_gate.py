@@ -28,6 +28,8 @@ import fnmatch
 import json
 import math
 import re
+import shlex
+import subprocess
 import sys
 from collections import Counter
 from pathlib import Path
@@ -196,8 +198,102 @@ def corpus_hits(text, db_path, protocol_name, top=3):
     vecs = tfidf(docs) if docs else []
     out = []
     for i, h in enumerate(hits, 1):
-        out.append({"ref": h.title, "severity": h.severity, "sim": cos(vecs[0], vecs[i])})
+        out.append({
+            "ref": h.title,
+            "severity": h.severity,
+            "sim": cos(vecs[0], vecs[i]),
+            "text": h.title + " " + (h.root_cause or ""),
+        })
     return sorted(out, key=lambda x: -x["sim"])
+
+
+_SEMANTIC_GENERIC = STOP | {
+    "access", "control", "logic", "issue", "error", "state", "funds", "loss",
+    "lack", "missing", "wrong", "unchecked", "improper", "validation", "input",
+}
+
+
+def domain_overlap(c, target_text):
+    """Cheap trigger for the semantic second pass.
+
+    TF-IDF is only a lexical pre-filter.  A paraphrased duplicate often shares
+    the same file or vulnerability type while its wording differs, so only
+    those pairs deserve an LLM judge call.  This keeps the expensive judge off
+    the long tail of unrelated findings.
+    """
+    text = (target_text or "").lower()
+    if not text:
+        return False
+    file_name = Path(c.get("file") or "").name.lower()
+    stem = Path(c.get("file") or "").stem.lower()
+    if file_name and len(file_name) >= 4 and file_name in text:
+        return True
+    if stem and len(stem) >= 4 and stem in text:
+        return True
+    for tok in re.findall(r"[a-z0-9_]+", (c.get("vuln_type") or "").lower()):
+        if len(tok) >= 4 and tok not in _SEMANTIC_GENERIC and tok in text:
+            return True
+    return False
+
+
+def _parse_judge_decision(raw):
+    text = (raw or "").strip()
+    m = re.search(r"\{.*\}", text, re.S)
+    if not m:
+        raise ValueError("judge output has no JSON object")
+    data = json.loads(m.group(0))
+    if not isinstance(data.get("match"), bool):
+        raise ValueError("judge output has no boolean 'match'")
+    return data["match"], str(data.get("reason", ""))[:240]
+
+
+def semantic_judge(cmd, c, target, similarity, timeout=60):
+    """Ask the configured judge whether two differently-worded reports are the same bug.
+
+    Contract matches skills/eval-harness/scripts/judge_llm.py and
+    judge_opencode.py stdin/stdout JSON protocols.
+    """
+    payload = {
+        "produced": {
+            "id": c.get("id", ""),
+            "title": c.get("title", ""),
+            "file": c.get("file", ""),
+            "vulnerability_type": c.get("vuln_type", ""),
+            "text": c.get("text", ""),
+        },
+        "truth": {
+            "id": target.get("id", ""),
+            "title": target.get("title", ""),
+            "body": target.get("body", ""),
+        },
+        "similarity": round(float(similarity or 0.0), 4),
+    }
+    proc = subprocess.run(
+        shlex.split(cmd),
+        input=json.dumps(payload, ensure_ascii=False),
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+    )
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout or "").strip()[-300:]
+        raise RuntimeError(f"judge exit {proc.returncode}: {detail}")
+    return _parse_judge_decision(proc.stdout)
+
+
+def novelty_priority(row):
+    """Return 0 for the novelty-signal bucket, 1 otherwise.
+
+    Empty corpus_context + referee-CONFIRMED is a novelty *signal*, not proof
+    (SKILL.md corpus caution); it only reorders PoC work, never promotes a
+    finding past review.
+    """
+    corpus = (row.get("corpus_context") or "").strip()
+    confirmed = (
+        (row.get("referee_verdict") or "").strip().upper() == "CONFIRMED"
+        or (row.get("status") or "").strip().lower().startswith("confirmed")
+    )
+    return 0 if (not corpus and confirmed) else 1
 
 
 def check_impact(c, ruleset):
@@ -458,6 +554,18 @@ def main():
     ap.add_argument("--dup-threshold", type=float, default=0.55)
     ap.add_argument("--known-threshold", type=float, default=0.50)
     ap.add_argument("--intra-threshold", type=float, default=0.85)
+    ap.add_argument("--semantic-judge-cmd", default="",
+                    help="optional command (judge_llm.py / judge_opencode.py contract) for a "
+                         "second-pass semantic dup check on domain-overlapping pairs below the "
+                         "lexical threshold")
+    ap.add_argument("--semantic-judge-timeout", type=float, default=60.0)
+    ap.add_argument("--semantic-top-k", type=int, default=3,
+                    help="max domain-overlapping targets sent to the semantic judge per category")
+    ap.add_argument("--semantic-max-checks", type=int, default=20,
+                    help="global cap on semantic judge calls per review run")
+    ap.add_argument("--sort-by-novelty", action="store_true",
+                    help="order poc_queue with empty-corpus-context confirmed findings first "
+                         "(a novelty signal, not proof)")
     ap.add_argument("--require-fork", action="store_true",
                     help="address targets: require evidence_boundary=fork:<chain>@<block>")
     ap.add_argument("--fail-on-blocker", action="store_true")
@@ -494,14 +602,49 @@ def main():
     n_k = len(known)
     prior_vecs = vecs[n_c + n_s + n_k:]
 
+    semantic_calls = 0
+    semantic_disabled = False
+    semantic_notes = []
+
+    def semantic_match(c, target, similarity):
+        nonlocal semantic_calls, semantic_disabled
+        if not args.semantic_judge_cmd or semantic_disabled:
+            return None
+        if semantic_calls >= max(args.semantic_max_checks, 0):
+            return None
+        semantic_calls += 1
+        try:
+            matched, reason = semantic_judge(
+                args.semantic_judge_cmd, c, target, similarity,
+                timeout=args.semantic_judge_timeout,
+            )
+        except Exception as exc:  # judge failure must not hide lexical results
+            semantic_disabled = True
+            semantic_notes.append(f"semantic judge unavailable: {exc}")
+            log(f"[review] semantic judge unavailable ({exc}); continuing with lexical gate")
+            return None
+        return matched, reason
+
     sub_sigs = {s["dup_signature"] for s in submitted if s["dup_signature"]}
     intra = {}
     for i in range(n_c):
         for j in range(i):
+            if i in intra:
+                continue
             if cands[i]["dup_signature"] and cands[i]["dup_signature"] == cands[j]["dup_signature"]:
-                intra.setdefault(i, (j, 1.0))
-            elif vecs and cos(vecs[i], vecs[j]) >= args.intra_threshold:
-                intra.setdefault(i, (j, cos(vecs[i], vecs[j])))
+                intra[i] = (j, 1.0)
+            elif vecs:
+                sim = cos(vecs[i], vecs[j])
+                if sim >= args.intra_threshold:
+                    intra[i] = (j, sim)
+                elif args.semantic_judge_cmd and domain_overlap(cands[i], cands[j]["text"]):
+                    decision = semantic_match(cands[i], {
+                        "id": cands[j]["id"],
+                        "title": cands[j]["title"],
+                        "body": cands[j]["text"],
+                    }, sim)
+                    if decision and decision[0]:
+                        intra[i] = (j, f"semantic judge: {decision[1] or 'same root cause'}")
 
     results = []
     for i, c in enumerate(cands):
@@ -511,22 +654,70 @@ def main():
         if c["dup_signature"] and c["dup_signature"] in sub_sigs:
             dup_refs.append(f"submitted dup_signature={c['dup_signature']}")
         if n_s and vecs:
-            best = max(range(n_s), key=lambda j: cos(vecs[i], vecs[n_c + j]))
-            s = cos(vecs[i], vecs[n_c + best])
+            scored = [(cos(vecs[i], vecs[n_c + j]), j) for j in range(n_s)]
+            s, best = max(scored)
             if s >= args.dup_threshold:
                 dup_refs.append(f"handoff submitted {submitted[best]['id'] or '?'} (sim {s:.2f})")
+            elif args.semantic_judge_cmd:
+                options = [
+                    (sim, j) for sim, j in scored
+                    if domain_overlap(c, submitted[j]["text"])
+                ]
+                for sim, j in sorted(options, reverse=True)[:max(args.semantic_top_k, 1)]:
+                    decision = semantic_match(c, {
+                        "id": submitted[j]["id"],
+                        "title": "submitted finding",
+                        "body": submitted[j]["text"],
+                    }, sim)
+                    if decision and decision[0]:
+                        dup_refs.append(
+                            f"semantic handoff submitted {submitted[j]['id'] or '?'} "
+                            f"(lexical sim {sim:.2f}; judge: {decision[1] or 'same root cause'})"
+                        )
+                        break
         if prior_vecs:
-            best_p = max(range(len(prior_vecs)), key=lambda j: cos(vecs[i], prior_vecs[j]))
-            sp = cos(vecs[i], prior_vecs[best_p])
+            pscored = [(cos(vecs[i], prior_vecs[j]), j) for j in range(len(prior_vecs))]
+            sp, best_p = max(pscored)
             if sp >= args.dup_threshold:
                 dup_refs.append(f"prior audit {prior[best_p][0]} (sim {sp:.2f})")
+            elif args.semantic_judge_cmd:
+                options = [
+                    (sim, j) for sim, j in pscored
+                    if domain_overlap(c, prior[j][1] + " " + prior[j][0])
+                ]
+                for sim, j in sorted(options, reverse=True)[:max(args.semantic_top_k, 1)]:
+                    decision = semantic_match(c, {
+                        "id": prior[j][0],
+                        "title": "prior audit",
+                        "body": prior[j][0] + "\n" + prior[j][1],
+                    }, sim)
+                    if decision and decision[0]:
+                        dup_refs.append(
+                            f"semantic prior audit {prior[j][0]} "
+                            f"(lexical sim {sim:.2f}; judge: {decision[1] or 'same root cause'})"
+                        )
+                        break
         chits = corpus_hits(c["text"], Path(args.corpus_db), args.protocol_name)
         for h in chits:
             if h["sim"] >= args.dup_threshold:
                 dup_refs.append(f"corpus: {h['ref']} ({h['severity']}, sim {h['sim']:.2f})")
+            elif args.semantic_judge_cmd and not dup_refs and domain_overlap(c, h.get("text", "")):
+                decision = semantic_match(c, {
+                    "id": h["ref"],
+                    "title": h["ref"],
+                    "body": h.get("text", ""),
+                }, h["sim"])
+                if decision and decision[0]:
+                    dup_refs.append(
+                        f"semantic corpus: {h['ref']} ({h['severity']}, lexical sim "
+                        f"{h['sim']:.2f}; judge: {decision[1] or 'same root cause'})"
+                    )
         if i in intra:
-            j, s = intra[i]
-            dup_refs.append(f"intra-run duplicate of {cands[j]['id']} (sim {s:.2f})")
+            j, sim = intra[i]
+            if isinstance(sim, str):
+                dup_refs.append(f"intra-run duplicate of {cands[j]['id']} ({sim})")
+            else:
+                dup_refs.append(f"intra-run duplicate of {cands[j]['id']} (sim {sim:.2f})")
 
         known_refs = []
         known_soft = []
@@ -599,7 +790,13 @@ def main():
             "id": c["id"], "title": c["title"], "severity": c["sev"],
             "verdict": verdict, "reasons": reasons, "fixes": fixes,
             "evidence_missing": ev_missing, "impact_ok": impact_ok,
-            "corpus": chits, "file": c["file"], "line": c["line"],
+            "corpus": [
+                {"ref": h["ref"], "severity": h["severity"], "sim": h["sim"]}
+                for h in chits
+            ],
+            "corpus_context": (c["row"].get("corpus_context") or "").strip(),
+            "referee_verdict": c.get("verdict", ""),
+            "file": c["file"], "line": c["line"],
             "vuln_type": c.get("vuln_type", ""),
             "status": c["status"], "tracking": c["tracking"],
             "advice": c["advice"], "poc_status": c["poc_status"],
@@ -648,11 +845,27 @@ def main():
         )
     ]
     sev_rank = {"Critical": 0, "High": 1, "Medium": 2, "Low": 3, "Info": 4, "Unknown": 5}
-    poc_queue.sort(key=lambda r: (sev_rank.get(r["severity"], 9), r["id"]))
+    if args.sort_by_novelty:
+        # Empty corpus_context + referee-CONFIRMED is a novelty signal only, not
+        # proof of novelty (see SKILL.md corpus caution): it reorders PoC work,
+        # never waives the review gate.
+        poc_queue.sort(key=lambda r: (
+            novelty_priority(r),
+            sev_rank.get(r["severity"], 9),
+            r["id"],
+        ))
+    else:
+        poc_queue.sort(key=lambda r: (sev_rank.get(r["severity"], 9), r["id"]))
     if poc_queue:
         lines.append(f"## PoC queue ({len(poc_queue)})")
         lines.append("")
-        lines.append("Confirmed candidates with impact evidence but no PoC, ordered by severity.")
+        if args.sort_by_novelty:
+            lines.append(
+                "Confirmed candidates with impact evidence but no PoC; empty corpus_context + "
+                "referee-CONFIRMED first (novelty signal only, not proof), then severity."
+            )
+        else:
+            lines.append("Confirmed candidates with impact evidence but no PoC, ordered by severity.")
         lines.append("")
         lines.append("| Order | ID | Sev | File:line | Why |")
         lines.append("|---:|---|---|---|---|")
@@ -668,6 +881,8 @@ def main():
         json.dumps(poc_queue, indent=2, ensure_ascii=False), encoding="utf-8")
 
     log(f"[review] {dict(counts)}  poc_queue={len(poc_queue)} -> {out_dir/'review.md'}")
+    for note in semantic_notes:
+        log(f"[review] {note}")
     blockers = counts.get("duplicate", 0) + counts.get("high-risk", 0)
     if args.fail_on_blocker and blockers:
         return 2

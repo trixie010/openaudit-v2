@@ -293,7 +293,9 @@ exists, the row is a candidate (default promote). The 12 TraitForge dismissals a
 fixture: 11 promote, 1 hold-open, 0 valid. A named-and-cleared root is a **promotion miss**, not
 a discovery miss; record it as such. Lint the ledger with
 `python templates/dismissal_lint.py out/{slug}/reports/dismissal-ledger.csv --target-root <target>`;
-a `valid` row without a real `.sol:line` anchor or with a forbidden reason exits nonzero.
+a `valid` row without a real `.sol:line` anchor or with a forbidden reason exits nonzero. With
+`--target-root`, blank/comment lines, pragma/import headers, and anchors outside the named function
+are printed as advisory `WARN` lines; add `--strict-anchors` to make those fail a release gate.
 All 12 promoted roots were then given passing Foundry PoCs. The assisted union scored
 88% recall / 76% PoC-backed; that is a promotion ceiling, not blind recall, and the blind
 run stayed at 40% / 28%.

@@ -210,6 +210,91 @@ class ProgramTrackerTests(unittest.TestCase):
         self.assertIn("lead-one", result.stdout)
         self.assertIn("verified-one", result.stdout)
 
+    def test_scope_snapshots_report_additions_and_removals_separately(self):
+        result = self.run_tracker(
+            "--store", str(self.store), "upsert",
+            "--slug", "snap", "--name", "Snap",
+            "--repo", "https://github.com/acme/a",
+            "--scope", "0x" + "1" * 40,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        first = json.loads(result.stdout)
+        self.assertIn("scopes added", result.stderr)
+        snap1 = first["scope_snapshots"][-1]
+        self.assertEqual(len(snap1["added"]), 2)
+        self.assertEqual(snap1["removed"], [])
+
+        result = self.run_tracker(
+            "--store", str(self.store), "upsert",
+            "--slug", "snap", "--clear-scopes",
+            "--repo", "https://github.com/acme/b",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("scopes added", result.stderr)
+        self.assertIn("scopes removed", result.stderr)
+        second = json.loads(result.stdout)
+        snap2 = second["scope_snapshots"][-1]
+        self.assertEqual([s["value"] for s in snap2["added"]], ["https://github.com/acme/b"])
+        self.assertEqual(
+            {s["value"] for s in snap2["removed"]},
+            {"https://github.com/acme/a", "0x" + "1" * 40},
+        )
+        self.assertEqual(len(second["scope_snapshots"]), 2)
+
+    def test_import_intel_snapshots_and_replace_scopes_reports_removal(self):
+        first_intel = self.root / "intel-one.json"
+        first_intel.write_text(json.dumps({
+            "repos": ["https://github.com/acme/a", "https://github.com/acme/b"],
+            "addresses": [],
+        }), encoding="utf-8")
+        result = self.run_tracker(
+            "--store", str(self.store), "import-intel",
+            "--slug", "intel-snap", "--intel", str(first_intel),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        first = json.loads(result.stdout)
+        self.assertEqual(len(first["scope_snapshots"][-1]["added"]), 2)
+
+        second_intel = self.root / "intel-two.json"
+        second_intel.write_text(json.dumps({
+            "repos": ["https://github.com/acme/b", "https://github.com/acme/c"],
+            "addresses": [],
+        }), encoding="utf-8")
+        result = self.run_tracker(
+            "--store", str(self.store), "import-intel",
+            "--slug", "intel-snap", "--intel", str(second_intel),
+            "--replace-scopes",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        second = json.loads(result.stdout)
+        snap = second["scope_snapshots"][-1]
+        self.assertEqual([s["value"] for s in snap["added"]], ["https://github.com/acme/c"])
+        self.assertEqual([s["value"] for s in snap["removed"]], ["https://github.com/acme/a"])
+
+    def test_scope_normalization_preserves_proxy_metadata(self):
+        record_path = self.root / "record.json"
+        record_path.write_text(json.dumps({
+            "scopes": [{
+                "kind": "contract",
+                "value": "0x" + "c" * 40,
+                "chain": "ethereum",
+                "proxy_type": "eip1967",
+                "implementation": "0x" + "d" * 40,
+                "label": "Vault",
+            }],
+        }), encoding="utf-8")
+        result = self.run_tracker(
+            "--store", str(self.store), "upsert",
+            "--slug", "proxy-scope", "--record", str(record_path),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        record = json.loads(result.stdout)
+        scope = record["scopes"][0]
+        self.assertEqual(scope["proxy_type"], "eip1967")
+        self.assertEqual(scope["implementation"], "0x" + "d" * 40)
+        self.assertEqual(scope["label"], "Vault")
+        self.assertEqual(scope["chain"], "ethereum")
+
 
 if __name__ == "__main__":
     unittest.main()

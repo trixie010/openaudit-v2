@@ -78,6 +78,37 @@ Rules:
   such as `bugbounty.fyi` MCP can be used for discovery only; existing OpenAudit
   MCP tools are unaffected.
 
+## Scope snapshots and proxy upgrade polling
+
+Each `upsert` / `import-intel` / `import-security-txt` appends a `scope_snapshots`
+entry (`ts`, `scopes`, `added`, `removed`) and prints added/removed scopes on
+stderr. Use `import-intel --replace-scopes` when an upstream policy drops items
+from scope. Contract scope items preserve proxy metadata (`proxy_type`,
+`implementation`, `beacon`, `label`).
+
+`skills/openaudit/scripts/watch_upgrades.py` polls implementation slots for
+`kind=contract` scopes that declare a `proxy_type` (`eip1967`, `eip1967-beacon`,
+`eip1822`, `eip1167`) from local tracker records (`--store out/programs`) and/or
+committed `contracts` entries in `skills/target-intel/watchlist.json`. It sends
+a Telegram alert through the same transport as `watch_diffs.py` when an
+implementation (or beacon) changes, stores baselines in `--state`, never prints
+or stores RPC URLs, and keeps the old baseline on delivery failure so the next
+run retries:
+
+```bash
+python3 skills/openaudit/scripts/watch_upgrades.py \
+  --store out/programs --watchlist skills/target-intel/watchlist.json \
+  --state out/upgrade-watch/state.json --dry-run --json
+```
+
+Cloud mode runs via `.github/workflows/upgrade-watch.yml` every 6 hours and on
+manual dispatch. It reads committed `contracts` entries from the watchlist (add
+verified proxy addresses there; local tracker records are gitignored and absent
+on a fresh runner) and resolves RPC endpoints from `skills/openaudit/chains.json`
+via `JSON_RPC_<CHAIN>` repository secrets or `public_rpc`. Configure at least
+the needed `JSON_RPC_*` secrets (plus the existing Telegram secrets) before
+expecting cloud alerts.
+
 ## Diff watch notifications
 
 The lean committed watchlist is `skills/target-intel/watchlist.json` (program

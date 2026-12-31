@@ -1,0 +1,85 @@
+name: Upgrade watch
+
+on:
+  schedule:
+    - cron: "43 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Print alerts without sending Telegram messages or updating state
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upgrade-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      JSON_RPC_ETHEREUM: ${{ secrets.JSON_RPC_ETHEREUM }}
+      JSON_RPC_OPTIMISM: ${{ secrets.JSON_RPC_OPTIMISM }}
+      JSON_RPC_BSC: ${{ secrets.JSON_RPC_BSC }}
+      JSON_RPC_GNOSIS: ${{ secrets.JSON_RPC_GNOSIS }}
+      JSON_RPC_POLYGON: ${{ secrets.JSON_RPC_POLYGON }}
+      JSON_RPC_ZKSYNC: ${{ secrets.JSON_RPC_ZKSYNC }}
+      JSON_RPC_BASE: ${{ secrets.JSON_RPC_BASE }}
+      JSON_RPC_ARBITRUM: ${{ secrets.JSON_RPC_ARBITRUM }}
+      JSON_RPC_AVALANCHE: ${{ secrets.JSON_RPC_AVALANCHE }}
+      JSON_RPC_LINEA: ${{ secrets.JSON_RPC_LINEA }}
+      JSON_RPC_SCROLL: ${{ secrets.JSON_RPC_SCROLL }}
+      JSON_RPC_BLAST: ${{ secrets.JSON_RPC_BLAST }}
+      JSON_RPC_ROBINHOOD: ${{ secrets.JSON_RPC_ROBINHOOD }}
+    steps:
+      - name: Checkout OpenAudit
+        uses: actions/checkout@v4
+
+      - name: Restore upgrade-watch state
+        uses: actions/cache/restore@v4
+        with:
+          path: out/upgrade-watch/state.json
+          key: upgrade-watch-state-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            upgrade-watch-state-
+
+      - name: Poll proxy implementations
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          args=(
+            --store out/programs
+            --watchlist skills/target-intel/watchlist.json
+            --chains skills/openaudit/chains.json
+            --state out/upgrade-watch/state.json
+            --json
+          )
+          if [[ "${DRY_RUN:-false}" == "true" ]]; then
+            args+=(--dry-run)
+          fi
+          python3 skills/openaudit/scripts/watch_upgrades.py "${args[@]}" | tee upgrade-watch-result.json
+
+      - name: Save upgrade-watch state
+        if: always() && hashFiles('out/upgrade-watch/state.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: out/upgrade-watch/state.json
+          key: upgrade-watch-state-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Upload upgrade-watch artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: upgrade-watch-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            upgrade-watch-result.json
+            out/upgrade-watch/state.json
+          if-no-files-found: ignore
+          retention-days: 14
