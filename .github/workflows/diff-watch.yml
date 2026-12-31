@@ -16,6 +16,7 @@ on:
 
 permissions:
   contents: read
+  actions: write
 
 concurrency:
   group: diff-watch
@@ -97,3 +98,8 @@ jobs:
             out/diff-watch/state.json
           if-no-files-found: ignore
           retention-days: 14
+      - name: Chain next watch run
+        if: always() && github.ref == 'refs/heads/main' && (github.event_name != 'workflow_dispatch' || !inputs.dry_run)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run diff-watch.yml --repo "$GITHUB_REPOSITORY" --ref main

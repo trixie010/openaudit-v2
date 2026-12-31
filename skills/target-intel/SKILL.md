@@ -103,8 +103,10 @@ python3 skills/openaudit/scripts/watch_upgrades.py \
   --state out/upgrade-watch/state.json --dry-run --json
 ```
 
-Cloud mode runs via `.github/workflows/upgrade-watch.yml` every 5 minutes with
-an in-job 45-second polling loop and on manual dispatch. It reads committed
+Cloud mode runs via `.github/workflows/upgrade-watch.yml` with an in-job
+45-second polling loop and on manual dispatch. Each non-dry-run job self-dispatches
+its successor on completion so polling does not depend on GitHub's unreliable
+`schedule` events (the `*/5` schedule remains a fallback). It reads committed
 `contracts` entries from the watchlist (add verified proxy addresses there;
 local tracker records are gitignored and absent on a fresh runner) and resolves
 RPC endpoints from `skills/openaudit/chains.json` via `JSON_RPC_<CHAIN>`

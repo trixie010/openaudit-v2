@@ -112,10 +112,14 @@ new. Docs-only, test-only, and out-of-scope commits do not alert.
 
 ### Cloud watchlist mode (recommended)
 
-The committed lean watchlist is `skills/target-intel/watchlist.json`. The scheduled
-GitHub Actions workflow `.github/workflows/diff-watch.yml` runs every 5 minutes, keeps
-a job alive for most of that window polling every 45 seconds, and can also be
-dispatched manually (`dry_run` / `force_notify` inputs):
+The committed lean watchlist is `skills/target-intel/watchlist.json`. The
+GitHub Actions workflow `.github/workflows/diff-watch.yml` keeps a job alive for
+280 seconds polling every 45 seconds and can also be dispatched manually
+(`dry_run` / `force_notify` inputs). Because GitHub-hosted `schedule` events can be
+delayed or dropped, each non-dry-run job dispatches its own successor on completion
+(`gh workflow run`, using `actions: write`); the `*/5` schedule remains only as a
+fallback. The workflow concurrency group collapses duplicate pending runs, so polling
+continues with only runner startup time between jobs:
 
 - Each poll first checks every branch head with `git ls-remote`; only when a head
   differs from the recorded baseline does it clone that repo **on the GitHub runner**
