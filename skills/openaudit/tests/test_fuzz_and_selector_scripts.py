@@ -64,6 +64,42 @@ class OnchainFuzzDryRunTests(unittest.TestCase):
             self.assertIn("-c local -b 123456", result.stdout)
             self.assertNotIn("SECRET-KEY", result.stdout + result.stderr)
 
+    def test_live_run_redacts_api_key_and_rpc_in_output_and_log(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            fake_bin = tmp_path / "bin"
+            fake_bin.mkdir()
+            fake_ity = fake_bin / "ityfuzz"
+            fake_ity.write_text(
+                "#!/usr/bin/env bash\n"
+                "echo \"args=$*\"\n"
+                "echo \"rpc=$ETH_RPC_URL\"\n",
+                encoding="utf-8",
+            )
+            fake_ity.chmod(0o755)
+            out_dir = tmp_path / "out"
+            env = {
+                "PATH": f"{fake_bin}:{os.environ.get('PATH', '')}",
+                "OUT": str(out_dir),
+                "ETHERSCAN_API_KEY": "SECRET_API_KEY_123",
+            }
+            result = subprocess.run(
+                [
+                    "bash", str(FUZZ), "--slug", "demo", "--chain", "1",
+                    "--target", TARGET_A, "--block", "21000000",
+                    "--rpc-url", SECRET_RPC, "--timeout", "5",
+                ],
+                capture_output=True, text=True, env={**os.environ, **env},
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            combined = result.stdout + result.stderr + (
+                out_dir / "run.log"
+            ).read_text(encoding="utf-8")
+            self.assertNotIn("SECRET_API_KEY_123", combined)
+            self.assertNotIn("SECRET-KEY", combined)
+            self.assertIn("-k <key>", combined)
+            self.assertIn("<rpc>", combined)
+
     def test_invalid_inputs_fail_cleanly(self):
         missing_target = self.run_fuzz("--slug", "x", "--dry-run")
         self.assertNotEqual(missing_target.returncode, 0)

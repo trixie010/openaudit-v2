@@ -127,6 +127,19 @@ ANVIL_PID=""
 cleanup() { [ -n "$ANVIL_PID" ] && kill "$ANVIL_PID" 2>/dev/null || true; }
 trap cleanup EXIT
 
+redact() {
+  python3 -c '
+import sys
+rpc, key = sys.argv[1], sys.argv[2]
+for line in sys.stdin:
+    if rpc:
+        line = line.replace(rpc, "<rpc>")
+    if key:
+        line = line.replace(key, "<key>")
+    sys.stdout.write(line)
+' "$RPC" "${KEY:-}"
+}
+
 OUT="${OUT:-$ROOT/out/$SLUG/fuzz}"
 mkdir -p "$OUT"
 
@@ -185,8 +198,8 @@ if [ "$ENGINE" = "ityfuzz" ]; then
   fi
   [ -n "$KEY" ] && cmd+=(-k "$KEY")
   [ "$FLASH" = 1 ] && cmd+=(--flashloan)
-  echo "[fuzz] ${cmd[*]}" | sed "s#$RPC#<rpc>#g" | tee -a "$OUT/run.log"
-  timeout "$TIMEOUT" "${cmd[@]}" 2>&1 | tee -a "$OUT/run.log"
+  echo "[fuzz] ${cmd[*]}" | redact | tee -a "$OUT/run.log"
+  timeout "$TIMEOUT" "${cmd[@]}" 2>&1 | redact | tee -a "$OUT/run.log"
   rc=${PIPESTATUS[0]}
   [ "$rc" = 124 ] && echo "[fuzz] timeout ${TIMEOUT}s (expected for a campaign)" | tee -a "$OUT/run.log"
   exit 0
