@@ -149,8 +149,7 @@ class WatchDiffTests(unittest.TestCase):
         result = self.run_watch("--dry-run", "--json")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue((self.out / "acme" / "diff-preflight.md").exists())
-        state = json.loads(self.state.read_text(encoding="utf-8"))["programs"]["acme"]
-        self.assertNotIn("notified_fingerprint", state)
+        self.assertFalse(self.state.exists())
         result = self.run_watch("--dry-run", "--json")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(len(json.loads(result.stdout)["notified"]), 1)
@@ -382,6 +381,13 @@ class WatchlistDiffTests(unittest.TestCase):
         self.assertEqual(payload["notified"], [])
         self.assertEqual(payload["unchanged"][0]["reason"], "no changed source files")
         self.assertEqual(self.state_entry()["seen_commit"], commit_sha)
+
+    def test_fresh_dry_run_does_not_create_state(self):
+        result = self.run_watchlist("--dry-run", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["initialized"][0]["slug"], "acme-core")
+        self.assertFalse(self.state.exists())
 
     def test_dry_run_does_not_advance_seen_commit(self):
         self.assertEqual(self.run_watchlist("--json").returncode, 0)

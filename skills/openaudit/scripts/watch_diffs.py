@@ -899,7 +899,8 @@ def main(argv=None):
         programs = load_programs(args.store, statuses, args.slug)
         for record in programs:
             check_program(record, args, state, token, chat_id, results)
-    save_state(state_path, state)
+    if not args.dry_run:
+        save_state(state_path, state)
     if args.json:
         print(json.dumps(results, indent=2))
     else:

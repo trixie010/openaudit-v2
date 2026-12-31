@@ -80,7 +80,7 @@ jobs:
           exit "$rc"
 
       - name: Save diff-watch state
-        if: always()
+        if: always() && hashFiles('out/diff-watch/state.json') != ''
         uses: actions/cache/save@v4
         with:
           path: out/diff-watch/state.json
