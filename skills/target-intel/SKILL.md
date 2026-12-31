@@ -91,9 +91,11 @@ from scope. Contract scope items preserve proxy metadata (`proxy_type`,
 `eip1822`, `eip1167`) from local tracker records (`--store out/programs`) and/or
 committed `contracts` entries in `skills/target-intel/watchlist.json`. It sends
 a Telegram alert through the same transport as `watch_diffs.py` when an
-implementation (or beacon) changes, stores baselines in `--state`, never prints
-or stores RPC URLs, and keeps the old baseline on delivery failure so the next
-run retries:
+implementation (or beacon) changes, stores baselines in `--state`, and never
+prints or stores RPC URLs. Telegram failures are retried immediately in the same
+run with bounded backoff; if still undelivered, the alert is kept in the state's
+`pending` queue (with the new implementation baseline recorded) and retried on
+every subsequent poll until Telegram confirms delivery:
 
 ```bash
 python3 skills/openaudit/scripts/watch_upgrades.py \
@@ -101,24 +103,27 @@ python3 skills/openaudit/scripts/watch_upgrades.py \
   --state out/upgrade-watch/state.json --dry-run --json
 ```
 
-Cloud mode runs via `.github/workflows/upgrade-watch.yml` every 6 hours and on
-manual dispatch. It reads committed `contracts` entries from the watchlist (add
-verified proxy addresses there; local tracker records are gitignored and absent
-on a fresh runner) and resolves RPC endpoints from `skills/openaudit/chains.json`
-via `JSON_RPC_<CHAIN>` repository secrets or `public_rpc`. Configure at least
-the needed `JSON_RPC_*` secrets (plus the existing Telegram secrets) before
-expecting cloud alerts.
+Cloud mode runs via `.github/workflows/upgrade-watch.yml` every 5 minutes with
+an in-job 45-second polling loop and on manual dispatch. It reads committed
+`contracts` entries from the watchlist (add verified proxy addresses there;
+local tracker records are gitignored and absent on a fresh runner) and resolves
+RPC endpoints from `skills/openaudit/chains.json` via `JSON_RPC_<CHAIN>`
+repository secrets or `public_rpc`. Configure at least the needed
+`JSON_RPC_*` secrets (plus the existing Telegram secrets) before expecting cloud
+alerts.
 
 ## Diff watch notifications
 
 The lean committed watchlist is `skills/target-intel/watchlist.json` (program
 policy/scope/payout metadata plus per-repo `diff_repos` with branch, extensions,
 and paths). Scheduled cloud tracking runs via `.github/workflows/diff-watch.yml`
-every 6 hours and on manual dispatch: the workflow clones external repos only on
-the GitHub runner in a temp directory, diffs each repo's previous commit against
-the new branch head, dedupes state in the Actions cache, sends Telegram alerts
-using repository secrets, and uploads preflight artifacts. No target clone is
-kept in OpenAudit.
+every 5 minutes with an in-job 45-second polling loop and on manual dispatch:
+each poll checks remote heads with `git ls-remote`, clones only changed external
+repos on the GitHub runner in a temp directory, diffs each repo's previous
+commit against the new branch head, dedupes state in the Actions cache, sends
+Telegram alerts using repository secrets with immediate retry and a persistent
+`pending` queue for failed sends, and uploads preflight artifacts. No target
+clone is kept in OpenAudit.
 
 Manual cloud-mode run (with a local temp state file; use `--dry-run` to inspect):
 

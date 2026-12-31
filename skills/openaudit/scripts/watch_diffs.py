@@ -27,6 +27,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -64,14 +65,16 @@ def atomic_write(path, text):
 
 def load_state(path):
     if not path.exists():
-        return {"schema_version": 1, "programs": {}}
+        return {"schema_version": 1, "programs": {}, "pending": []}
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         log(f"[diff-watch] ignoring unreadable state {path}: {exc}")
-        return {"schema_version": 1, "programs": {}}
+        return {"schema_version": 1, "programs": {}, "pending": []}
     if not isinstance(data, dict) or not isinstance(data.get("programs"), dict):
-        return {"schema_version": 1, "programs": {}}
+        return {"schema_version": 1, "programs": {}, "pending": []}
+    if not isinstance(data.get("pending"), list):
+        data["pending"] = []
     return data
 
 
@@ -282,6 +285,129 @@ def send_telegram(api_base, token, chat_id, message):
             raise RuntimeError(f"Telegram API error: {raw[:300]}")
 
 
+def send_telegram_with_retry(send_fn, api_base, token, chat_id, message,
+                             max_attempts=4, retry_delay=0.5, sleep=time.sleep):
+    """Send one Telegram alert, retrying immediately on the first failure.
+
+    The first retry has zero delay; later retries use bounded exponential
+    backoff. If every attempt fails, the last error is raised so the caller can
+    keep the alert in the pending queue for the next scheduled run.
+    """
+    attempts = max(1, int(max_attempts))
+    last_exc = None
+    for attempt in range(1, attempts + 1):
+        try:
+            send_fn(api_base, token, chat_id, message)
+            return attempt
+        except (urllib.error.URLError, RuntimeError, OSError, TimeoutError) as exc:
+            last_exc = exc
+            if attempt >= attempts:
+                break
+            delay = 0.0 if attempt == 1 else max(0.0, float(retry_delay)) * (2 ** (attempt - 2))
+            if delay > 0:
+                sleep(delay)
+    assert last_exc is not None
+    raise last_exc
+
+
+def pending_alerts(state):
+    pending = state.get("pending")
+    if not isinstance(pending, list):
+        pending = []
+        state["pending"] = pending
+    return pending
+
+
+def enqueue_pending(state, alert):
+    pending = pending_alerts(state)
+    for item in pending:
+        if isinstance(item, dict) and item.get("id") == alert.get("id"):
+            return False
+    pending.append(alert)
+    return True
+
+
+def persist_state(args, state):
+    if getattr(args, "dry_run", False):
+        return
+    state_path = getattr(args, "state", None)
+    if not state_path:
+        return
+    save_state(Path(state_path), state)
+
+
+def _delivery_error_message(exc):
+    return f"telegram send failed: {exc}"
+
+
+def deliver_pending(state, args, token, chat_id, send_fn, on_delivered,
+                    results, only_ids=None, on_failed=None):
+    """Attempt pending Telegram alerts in order and keep failures queued.
+
+    Callbacks update the watcher-specific state and build result entries.
+    Returns the list of newly delivered alert dicts.
+    """
+    if getattr(args, "dry_run", False):
+        return []
+    pending = pending_alerts(state)
+    remaining = []
+    delivered = []
+    for alert in pending:
+        if not isinstance(alert, dict):
+            continue
+        if only_ids is not None and alert.get("id") not in only_ids:
+            remaining.append(alert)
+            continue
+        message = alert.get("message") or ""
+        transport = alert.get("transport") or "telegram"
+        slug = alert.get("slug") or alert.get("key") or "?"
+        try:
+            if transport == "telegram":
+                if not (token and chat_id):
+                    raise RuntimeError("telegram credentials missing; pending alert not delivered")
+                attempts = send_telegram_with_retry(
+                    send_fn,
+                    args.telegram_api_base,
+                    token,
+                    chat_id,
+                    message,
+                    max_attempts=getattr(args, "telegram_max_attempts", 4),
+                    retry_delay=getattr(args, "telegram_retry_delay", 0.5),
+                )
+                delivery = "telegram"
+            else:
+                attempts = 1
+                delivery = "stdout"
+                if not getattr(args, "json", False):
+                    print(message)
+        except (urllib.error.URLError, RuntimeError, OSError, TimeoutError) as exc:
+            error = _delivery_error_message(exc)
+            alert["attempts"] = int(alert.get("attempts") or 0) + max(
+                1, int(getattr(args, "telegram_max_attempts", 1))
+            )
+            alert["last_error"] = error
+            alert["last_attempt_at"] = now_iso()
+            remaining.append(alert)
+            if on_failed is not None:
+                on_failed(alert, error)
+            results["errors"].append({"slug": slug, "error": error})
+            continue
+        alert["attempts"] = int(alert.get("attempts") or 0) + attempts
+        alert["last_error"] = ""
+        alert["delivered_at"] = now_iso()
+        if on_delivered is not None:
+            item = on_delivered(alert, delivery)
+            if item is not None:
+                key = alert.get("result_key")
+                if key == "alerts":
+                    results["alerts"].append(item)
+                else:
+                    results["notified"].append(item)
+        delivered.append(alert)
+    state["pending"] = remaining
+    return delivered
+
+
 def build_cloud_alert_message(watch, data, preflight_path):
     files = data.get("files") or []
     funcs = sum(len(item.get("changed_functions") or []) for item in files)
@@ -316,12 +442,102 @@ def build_cloud_alert_message(watch, data, preflight_path):
     return "\n".join(lines)
 
 
+def diff_delivery_callbacks(state, results):
+    def on_delivered(alert, delivery):
+        slug = alert.get("slug")
+        results["messages"][slug] = alert.get("message", "")
+        entry = state["programs"].setdefault(slug, {})
+        # A late delivery of an older queued alert must not overwrite the
+        # notified fingerprint after the baseline has already moved on.
+        if not alert.get("head_commit") or entry.get("head_commit") == alert.get("head_commit"):
+            entry["notified_fingerprint"] = alert.get("fingerprint")
+            entry["notified_at"] = now_iso()
+            entry["delivery"] = delivery
+            entry["last_error"] = ""
+        return {"slug": slug, "delivery": delivery}
+
+    def on_failed(alert, error):
+        entry = state["programs"].get(alert.get("slug"))
+        if entry is not None and (
+            not alert.get("head_commit") or entry.get("head_commit") == alert.get("head_commit")
+        ):
+            entry["delivery"] = "pending"
+            entry["last_error"] = error
+
+    return on_delivered, on_failed
+
+
+def remote_branch_head(repo_url, branch, timeout=60):
+    env = dict(os.environ)
+    env.setdefault("GIT_TERMINAL_PROMPT", "0")
+    cmd = ["git", "ls-remote", "--heads", repo_url, f"refs/heads/{branch}"]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        raise GitError(f"git ls-remote timed out for {repo_url}@{branch}") from exc
+    if proc.returncode != 0:
+        detail = proc.stderr.strip().splitlines()[-1] if proc.stderr.strip() else "unknown error"
+        raise GitError(f"git ls-remote failed for {repo_url}@{branch}: {detail[:300]}")
+    wanted_ref = f"refs/heads/{branch}"
+    for line in proc.stdout.splitlines():
+        parts = line.split()
+        if len(parts) == 2 and parts[1] == wanted_ref:
+            return parts[0].strip()
+    raise GitError(f"cannot resolve remote branch {branch!r} for {repo_url}")
+
+
 def check_watch(watch, args, state, token, chat_id, results, clone_root):
     slug = watch["id"]
     entry = state["programs"].setdefault(slug, {})
     same_target = entry.get("repo") == watch["repo"] and entry.get("branch") == watch["branch"]
     previous_sha = entry.get("seen_commit") if same_target else None
     dest = Path(clone_root) / slug
+
+    # A cheap remote-head check avoids cloning every repository on every poll.
+    try:
+        remote_head = remote_branch_head(watch["repo"], watch["branch"])
+    except (GitError, OSError) as exc:
+        message = str(exc)
+        entry.update({
+            "repo": watch["repo"],
+            "branch": watch["branch"],
+            "last_checked": now_iso(),
+            "last_error": message,
+        })
+        results["errors"].append({"slug": slug, "error": message})
+        return
+
+    if not previous_sha:
+        entry.clear()
+        entry.update({
+            "repo": watch["repo"],
+            "branch": watch["branch"],
+            "base_ref": watch["branch"],
+            "head_ref": f"origin/{watch['branch']}",
+            "seen_commit": remote_head,
+            "head_commit": remote_head,
+            "last_checked": now_iso(),
+            "last_error": "",
+        })
+        results["checked"] += 1
+        results["initialized"].append({"slug": slug, "head": remote_head, "reason": "baseline"})
+        return
+
+    if previous_sha == remote_head:
+        entry.update({
+            "repo": watch["repo"],
+            "branch": watch["branch"],
+            "base_ref": watch["branch"],
+            "head_ref": f"origin/{watch['branch']}",
+            "seen_commit": remote_head,
+            "head_commit": remote_head,
+            "last_checked": now_iso(),
+            "last_error": "",
+        })
+        results["checked"] += 1
+        results["unchanged"].append({"slug": slug, "reason": "no new commits"})
+        return
+
     try:
         clone_watch_repo(watch["repo"], watch["branch"], dest)
         head_sha = resolve_remote_head(dest, watch["branch"])
@@ -452,32 +668,43 @@ def check_watch(watch, args, state, token, chat_id, results, clone_root):
             print(message)
         return
     if token and chat_id:
-        try:
-            send_telegram(args.telegram_api_base, token, chat_id, message)
-        except (urllib.error.URLError, RuntimeError, OSError) as exc:
-            entry.update({
-                "last_checked": now_iso(),
-                "last_error": f"telegram send failed: {exc}",
-            })
-            results["errors"].append({"slug": slug, "error": entry["last_error"]})
-            if not args.json:
-                print(message)
-            return
-        next_entry["notified_fingerprint"] = fingerprint
-        next_entry["notified_at"] = now_iso()
-        next_entry["delivery"] = "telegram"
-        delivery = "telegram"
-    else:
-        next_entry["notified_fingerprint"] = fingerprint
-        next_entry["notified_at"] = now_iso()
-        next_entry["delivery"] = "stdout"
-        delivery = "stdout"
-        if not args.json:
+        next_entry["delivery"] = "pending"
+        entry.clear()
+        entry.update(next_entry)
+        alert = {
+            "id": f"diff:{slug}:{head_sha}:{fingerprint[:16]}",
+            "kind": "diff",
+            "slug": slug,
+            "transport": "telegram",
+            "result_key": "notified",
+            "message": message,
+            "fingerprint": fingerprint,
+            "head_commit": head_sha,
+            "created_at": now_iso(),
+            "attempts": 0,
+            "last_error": "",
+        }
+        enqueue_pending(state, alert)
+        persist_state(args, state)
+        on_delivered, on_failed = diff_delivery_callbacks(state, results)
+        deliver_pending(
+            state, args, token, chat_id, send_telegram, on_delivered, results,
+            only_ids={alert["id"]}, on_failed=on_failed,
+        )
+        if not args.json and any(
+            err.get("slug") == slug for err in results["errors"]
+        ):
             print(message)
-        log("[diff-watch] TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID not set; printed instead of sending")
+        return
+    next_entry["notified_fingerprint"] = fingerprint
+    next_entry["notified_at"] = now_iso()
+    next_entry["delivery"] = "stdout"
     entry.clear()
     entry.update(next_entry)
-    results["notified"].append({"slug": slug, "delivery": delivery})
+    results["notified"].append({"slug": slug, "delivery": "stdout"})
+    if not args.json:
+        print(message)
+    log("[diff-watch] TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID not set; printed instead of sending")
 
 
 def check_program(record, args, state, token, chat_id, results):
@@ -569,27 +796,48 @@ def check_program(record, args, state, token, chat_id, results):
             print(message)
         results["notified"].append({"slug": slug, "delivery": "dry-run"})
         return
+    alert_id = f"diff-local:{slug}:{head_sha}:{fingerprint[:16]}"
+    if any(
+        isinstance(item, dict) and item.get("id") == alert_id
+        for item in pending_alerts(state)
+    ):
+        results["unchanged"].append({"slug": slug, "reason": "alert pending delivery"})
+        return
     if token and chat_id:
-        try:
-            send_telegram(args.telegram_api_base, token, chat_id, message)
-        except (urllib.error.URLError, RuntimeError, OSError) as exc:
-            entry["last_error"] = f"telegram send failed: {exc}"
-            results["errors"].append({"slug": slug, "error": entry["last_error"]})
-            if not args.json:
-                print(message)
-            return
-        entry["notified_fingerprint"] = fingerprint
-        entry["notified_at"] = now_iso()
-        entry["delivery"] = "telegram"
-        results["notified"].append({"slug": slug, "delivery": "telegram"})
-    else:
-        entry["notified_fingerprint"] = fingerprint
-        entry["notified_at"] = now_iso()
-        entry["delivery"] = "stdout"
-        results["notified"].append({"slug": slug, "delivery": "stdout"})
-        if not args.json:
+        entry["delivery"] = "pending"
+        entry["last_error"] = ""
+        alert = {
+            "id": alert_id,
+            "kind": "diff-local",
+            "slug": slug,
+            "transport": "telegram",
+            "result_key": "notified",
+            "message": message,
+            "fingerprint": fingerprint,
+            "head_commit": head_sha,
+            "created_at": now_iso(),
+            "attempts": 0,
+            "last_error": "",
+        }
+        enqueue_pending(state, alert)
+        persist_state(args, state)
+        on_delivered, on_failed = diff_delivery_callbacks(state, results)
+        deliver_pending(
+            state, args, token, chat_id, send_telegram, on_delivered, results,
+            only_ids={alert["id"]}, on_failed=on_failed,
+        )
+        if not args.json and any(
+            err.get("slug") == slug for err in results["errors"]
+        ):
             print(message)
-        log("[diff-watch] TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID not set; printed instead of sending")
+        return
+    entry["notified_fingerprint"] = fingerprint
+    entry["notified_at"] = now_iso()
+    entry["delivery"] = "stdout"
+    results["notified"].append({"slug": slug, "delivery": "stdout"})
+    if not args.json:
+        print(message)
+    log("[diff-watch] TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID not set; printed instead of sending")
 
 
 def main(argv=None):
@@ -611,6 +859,10 @@ def main(argv=None):
     parser.add_argument("--force-notify", action="store_true", help="notify even if fingerprint was already sent")
     parser.add_argument("--json", action="store_true", help="emit machine-readable summary")
     parser.add_argument("--telegram-api-base", default="https://api.telegram.org")
+    parser.add_argument("--telegram-max-attempts", type=int, default=4,
+                        help="attempts per Telegram alert in one run (default: 4)")
+    parser.add_argument("--telegram-retry-delay", type=float, default=0.5,
+                        help="base delay in seconds for retries after the immediate first retry")
     args = parser.parse_args(argv)
     statuses = tuple(args.status) if args.status else DEFAULT_STATUSES
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
@@ -626,6 +878,13 @@ def main(argv=None):
         "errors": [],
         "messages": {},
     }
+    if not args.dry_run:
+        on_delivered, on_failed = diff_delivery_callbacks(state, results)
+        deliver_pending(
+            state, args, token, chat_id, send_telegram,
+            on_delivered, results, on_failed=on_failed,
+        )
+        save_state(state_path, state)
     if args.watchlist:
         try:
             programs = load_watchlist(args.watchlist)

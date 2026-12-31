@@ -2,7 +2,7 @@ name: Diff watch
 
 on:
   schedule:
-    - cron: "17 */6 * * *"
+    - cron: "*/5 * * * *"
   workflow_dispatch:
     inputs:
       dry_run:
@@ -24,7 +24,7 @@ concurrency:
 jobs:
   watch:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 15
     env:
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
@@ -45,11 +45,13 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run }}
           FORCE_NOTIFY: ${{ inputs.force_notify }}
         run: |
-          set -euo pipefail
+          set -uo pipefail
           args=(
             --watchlist skills/target-intel/watchlist.json
             --state out/diff-watch/state.json
             --out-root out/diff-watch/preflights
+            --telegram-max-attempts 4
+            --telegram-retry-delay 0.5
             --json
           )
           if [[ "${DRY_RUN:-false}" == "true" ]]; then
@@ -58,7 +60,24 @@ jobs:
           if [[ "${FORCE_NOTIFY:-false}" == "true" ]]; then
             args+=(--force-notify)
           fi
-          python3 skills/openaudit/scripts/watch_diffs.py "${args[@]}" | tee diff-watch-result.json
+          # Poll inside the job so commits and failed Telegram sends are retried
+          # within minutes, with queued failed alerts persisted in state.
+          deadline=$((SECONDS + 280))
+          if [[ "${DRY_RUN:-false}" == "true" ]]; then
+            deadline=$SECONDS
+          fi
+          rc=0
+          while true; do
+            set +e
+            python3 skills/openaudit/scripts/watch_diffs.py "${args[@]}" > diff-watch-result.json
+            rc=$?
+            set -e
+            if (( SECONDS >= deadline )); then
+              break
+            fi
+            sleep 45
+          done
+          exit "$rc"
 
       - name: Save diff-watch state
         if: always()
@@ -75,5 +94,6 @@ jobs:
           path: |
             diff-watch-result.json
             out/diff-watch/preflights
+            out/diff-watch/state.json
           if-no-files-found: ignore
           retention-days: 14

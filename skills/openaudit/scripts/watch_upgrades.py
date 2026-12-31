@@ -10,8 +10,10 @@ Reads:
 State lives at --state (default out/upgrade-watch/state.json).  The first
 observation initializes state (or alerts if a recorded implementation differs).
 Later runs alert through the same Telegram transport used by watch_diffs.py
-when the implementation address changes.  RPC URLs are read from the chain
-registry's rpc_env variable (or public_rpc) and never printed or stored.
+when the implementation address changes; failed sends retry immediately and
+remain in a persistent pending queue for later polls.  RPC URLs are read from
+the chain registry's rpc_env variable (or public_rpc) and never printed or
+stored.
 """
 from __future__ import annotations
 
@@ -20,6 +22,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
@@ -28,7 +31,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import address_intake as ai  # noqa: E402
-from watch_diffs import atomic_write, send_telegram  # noqa: E402
+from watch_diffs import (  # noqa: E402
+    atomic_write,
+    deliver_pending,
+    enqueue_pending,
+    persist_state,
+    send_telegram,
+)
 
 DEFAULT_STORE = Path("out") / "programs"
 DEFAULT_CHAINS = ai.DEFAULT_CHAINS_FILE
@@ -85,14 +94,16 @@ def normalize_addr(value):
 
 def load_state(path):
     if not path.exists():
-        return {"schema_version": 1, "watches": {}}
+        return {"schema_version": 1, "watches": {}, "pending": []}
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         log(f"[upgrade-watch] ignoring unreadable state {path}: {exc}")
-        return {"schema_version": 1, "watches": {}}
+        return {"schema_version": 1, "watches": {}, "pending": []}
     if not isinstance(data, dict) or not isinstance(data.get("watches"), dict):
-        return {"schema_version": 1, "watches": {}}
+        return {"schema_version": 1, "watches": {}, "pending": []}
+    if not isinstance(data.get("pending"), list):
+        data["pending"] = []
     return data
 
 
@@ -290,6 +301,40 @@ def build_message(watch, old_impl, new_impl, old_beacon, new_beacon):
     return "\n".join(lines)
 
 
+def upgrade_delivery_callbacks(state, results):
+    def on_delivered(alert, delivery):
+        key = alert.get("key")
+        results["messages"][key] = alert.get("message", "")
+        entry = state["watches"].get(key)
+        if entry is not None and entry.get("implementation") == alert.get("implementation"):
+            entry["delivery"] = delivery
+            entry["notified_at"] = now_iso()
+            entry["last_error"] = ""
+            entry["previous_implementation"] = alert.get("previous_implementation", "")
+            if alert.get("created_at"):
+                entry["changed_at"] = alert["created_at"]
+        return {
+            "key": key,
+            "slug": alert.get("slug"),
+            "address": alert.get("address"),
+            "chain": alert.get("chain"),
+            "proxy_type": alert.get("proxy_type"),
+            "previous_implementation": alert.get("previous_implementation"),
+            "implementation": alert.get("implementation"),
+            "previous_beacon": alert.get("previous_beacon"),
+            "beacon": alert.get("beacon"),
+            "delivery": delivery,
+        }
+
+    def on_failed(alert, error):
+        entry = state["watches"].get(alert.get("key"))
+        if entry is not None and entry.get("implementation") == alert.get("implementation"):
+            entry["delivery"] = "pending"
+            entry["last_error"] = error
+
+    return on_delivered, on_failed
+
+
 def check_watch(watch, args, state, token, chat_id, results, chains):
     key = watch["key"]
     entry = state["watches"].get(key)
@@ -363,11 +408,10 @@ def check_watch(watch, args, state, token, chat_id, results, chains):
         "last_checked": now_iso(),
         "last_error": "",
     }
-    for field in ("changed_at", "previous_implementation", "notified_at", "delivery"):
-        if entry and field in entry:
-            next_entry[field] = entry[field]
-
     if not changed:
+        for field in ("changed_at", "previous_implementation", "notified_at", "delivery"):
+            if entry and field in entry:
+                next_entry[field] = entry[field]
         if entry and entry.get("implementation") == new_impl and entry.get("beacon", "") == (new_beacon or ""):
             results["unchanged"].append({"key": key, "implementation": new_impl})
         else:
@@ -382,7 +426,7 @@ def check_watch(watch, args, state, token, chat_id, results, chains):
 
     message = build_message(watch, prev_impl, new_impl, prev_beacon, new_beacon or "")
     results["messages"][key] = message
-    alert = {
+    alert_meta = {
         "key": key,
         "slug": watch["slug"],
         "address": address,
@@ -394,33 +438,51 @@ def check_watch(watch, args, state, token, chat_id, results, chains):
         "beacon": new_beacon or "",
     }
     if args.dry_run:
+        alert = dict(alert_meta)
         alert["delivery"] = "dry-run"
         results["alerts"].append(alert)
         if not args.json:
             print(message)
         return
-    if token and chat_id:
-        try:
-            send_telegram(args.telegram_api_base, token, chat_id, message)
-        except (urllib.error.URLError, RuntimeError, OSError) as exc:
-            # Preserve the old implementation so the next run retries the alert.
-            record_error(f"telegram send failed: {exc}")
-            if not args.json:
-                print(message)
-            return
-        delivery = "telegram"
-    else:
-        delivery = "stdout"
-        if not args.json:
-            print(message)
-        log("[upgrade-watch] TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID not set; printed instead of sending")
     next_entry["previous_implementation"] = prev_impl
     next_entry["changed_at"] = now_iso()
+    if token and chat_id:
+        next_entry["delivery"] = "pending"
+        state["watches"][key] = next_entry
+        pending = {
+            "id": f"upgrade:{key}:{prev_impl}:{new_impl}:{time.time_ns()}",
+            "kind": "upgrade",
+            "slug": watch["slug"],
+            "transport": "telegram",
+            "result_key": "alerts",
+            "message": message,
+            "created_at": next_entry["changed_at"],
+            "attempts": 0,
+            "last_error": "",
+            **alert_meta,
+        }
+        enqueue_pending(state, pending)
+        persist_state(args, state)
+        on_delivered, on_failed = upgrade_delivery_callbacks(state, results)
+        deliver_pending(
+            state, args, token, chat_id, send_telegram, on_delivered, results,
+            only_ids={pending["id"]}, on_failed=on_failed,
+        )
+        if not args.json and any(
+            err.get("slug") == watch["slug"] for err in results["errors"]
+        ):
+            print(message)
+        return
+    delivery = "stdout"
     next_entry["notified_at"] = now_iso()
     next_entry["delivery"] = delivery
     state["watches"][key] = next_entry
+    alert = dict(alert_meta)
     alert["delivery"] = delivery
     results["alerts"].append(alert)
+    if not args.json:
+        print(message)
+    log("[upgrade-watch] TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID not set; printed instead of sending")
 
 
 def main(argv=None):
@@ -437,6 +499,10 @@ def main(argv=None):
     parser.add_argument("--json", action="store_true", help="emit machine-readable summary")
     parser.add_argument("--rpc-timeout", type=float, default=30.0)
     parser.add_argument("--telegram-api-base", default="https://api.telegram.org")
+    parser.add_argument("--telegram-max-attempts", type=int, default=4,
+                        help="attempts per Telegram alert in one run (default: 4)")
+    parser.add_argument("--telegram-retry-delay", type=float, default=0.5,
+                        help="base delay in seconds for retries after the immediate first retry")
     args = parser.parse_args(argv)
 
     try:
@@ -459,6 +525,12 @@ def main(argv=None):
         "errors": [],
         "messages": {},
     }
+    if not args.dry_run:
+        on_delivered, on_failed = upgrade_delivery_callbacks(state, results)
+        deliver_pending(
+            state, args, token, chat_id, send_telegram,
+            on_delivered, results, on_failed=on_failed,
+        )
     if not watches:
         log("[upgrade-watch] no proxy-enabled contract scopes configured; nothing to poll")
     for watch in watches:

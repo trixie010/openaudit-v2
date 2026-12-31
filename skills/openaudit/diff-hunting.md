@@ -113,20 +113,27 @@ new. Docs-only, test-only, and out-of-scope commits do not alert.
 ### Cloud watchlist mode (recommended)
 
 The committed lean watchlist is `skills/target-intel/watchlist.json`. The scheduled
-GitHub Actions workflow `.github/workflows/diff-watch.yml` runs every 6 hours and can
-also be dispatched manually (`dry_run` / `force_notify` inputs):
+GitHub Actions workflow `.github/workflows/diff-watch.yml` runs every 5 minutes, keeps
+a job alive for most of that window polling every 45 seconds, and can also be
+dispatched manually (`dry_run` / `force_notify` inputs):
 
-- It clones each configured external repo **on the GitHub runner** into an ephemeral
-  temp directory outside the workspace, shallowly (`--filter=blob:none --depth=200`).
-- First run records a baseline commit per repo; later runs diff `seen_commit..head`,
-  filtered by the watchlist's configured paths/extensions.
+- Each poll first checks every branch head with `git ls-remote`; only when a head
+  differs from the recorded baseline does it clone that repo **on the GitHub runner**
+  into an ephemeral temp directory outside the workspace, shallowly
+  (`--filter=blob:none --depth=200`), and diff `seen_commit..head` filtered by the
+  watchlist's configured paths/extensions.
 - Dedupe state lives in the runner's Actions cache at `out/diff-watch/state.json`
-  (never committed). Preflight output and the JSON result are uploaded as a workflow
-  artifact; the Telegram alert links the workflow run.
+  (never committed). Preflight output, the latest JSON result, and state are uploaded
+  as workflow artifacts; the Telegram alert links the workflow run.
 - Telegram secrets come from repository Actions secrets `TELEGRAM_BOT_TOKEN` and
   `TELEGRAM_CHAT_ID`. If local env vars are unset, alerts print to stdout and are
-  marked `stdout`; a failed Telegram send keeps the previous commit so the next run
-  retries.
+  marked `stdout`.
+- A failed Telegram send is retried immediately in the same run (zero-delay first
+  retry, then bounded backoff). If all attempts fail, the alert stays in the state's
+  `pending` queue with its full message while the repo baseline advances, so later
+  commits queue as separate alerts; every subsequent poll retries pending alerts until
+  Telegram confirms delivery. The delivered fingerprint/timestamp is only recorded
+  after confirmation.
 - Run one or more programs manually (still clones only on the runner, not locally):
 
 ```bash
@@ -156,8 +163,11 @@ Configuration rules:
   them.
 - State lives at `out/diff-watch/state.json`; alerts are deduplicated by a fingerprint
   of changed source files/functions/risk tags/lines.
-- `--dry-run` writes/prints the alert without advancing `seen_commit` or setting
-  `notified_fingerprint`, so a later real run still delivers it.
+- `--dry-run` writes/prints the alert without advancing `seen_commit`, queueing a
+  pending alert, or setting `notified_fingerprint`, so a later real run still delivers
+  it.
+- `--telegram-max-attempts` (default 4) and `--telegram-retry-delay` (default 0.5s)
+  control in-run retries; the first retry is immediate.
 - `--fetch` (local mode) runs `git fetch --all --prune` in the tracked local checkout;
   without it, the watcher only sees refs already present locally.
 - No target clone is created inside the OpenAudit repository and no target source is

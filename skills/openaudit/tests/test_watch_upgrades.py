@@ -79,6 +79,7 @@ class UpgradeWatchTests(unittest.TestCase):
         self.rpc_state = {"impl": IMPL1}
         self.sent = []
         self.send_error = None
+        self.send_failures = 0
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -88,6 +89,9 @@ class UpgradeWatchTests(unittest.TestCase):
         return FakeRpc(self.rpc_state)
 
     def fake_send(self, api_base, token, chat_id, message):
+        if self.send_failures > 0:
+            self.send_failures -= 1
+            raise RuntimeError("transient telegram failure")
         if self.send_error:
             raise self.send_error
         self.sent.append((api_base, token, chat_id, message))
@@ -163,7 +167,7 @@ class UpgradeWatchTests(unittest.TestCase):
         self.assertEqual(payload["alerts"], [])
         self.assertEqual(len(self.sent), 1)
 
-    def test_telegram_failure_keeps_old_impl_and_retries(self):
+    def test_telegram_failure_queues_alert_and_retries_next_run(self):
         env = {
             "TEST_RPC_URL": "https://rpc.example/secret-key",
             "TELEGRAM_BOT_TOKEN": "token",
@@ -172,24 +176,54 @@ class UpgradeWatchTests(unittest.TestCase):
         self.run_main(env=env)
         self.rpc_state["impl"] = IMPL2
         self.send_error = RuntimeError("telegram down")
-        rc, payload, _, _ = self.run_main(env=env)
+        rc, payload, _, _ = self.run_main(
+            extra=("--telegram-max-attempts", "1", "--telegram-retry-delay", "0"),
+            env=env,
+        )
         self.assertEqual(rc, 1)
         self.assertEqual(len(payload["errors"]), 1)
         self.assertEqual(payload["alerts"], [])
         state = json.loads(self.state.read_text())
         key = f"demo|ethereum|{PROXY}"
-        self.assertEqual(state["watches"][key]["implementation"], IMPL1)
+        self.assertEqual(state["watches"][key]["implementation"], IMPL2)
+        self.assertEqual(state["watches"][key]["delivery"], "pending")
         self.assertIn("telegram send failed", state["watches"][key]["last_error"])
+        self.assertEqual(len(state["pending"]), 1)
 
         self.send_error = None
         rc, payload, _, _ = self.run_main(env=env)
         self.assertEqual(rc, 0)
         self.assertEqual(len(payload["alerts"]), 1)
         self.assertEqual(payload["alerts"][0]["implementation"], IMPL2)
+        self.assertEqual(payload["alerts"][0]["delivery"], "telegram")
         self.assertEqual(len(self.sent), 1)
         state = json.loads(self.state.read_text())
         self.assertEqual(state["watches"][key]["implementation"], IMPL2)
         self.assertEqual(state["watches"][key]["last_error"], "")
+        self.assertEqual(state["pending"], [])
+
+    def test_telegram_retries_immediately_within_same_run(self):
+        env = {
+            "TEST_RPC_URL": "https://rpc.example/secret-key",
+            "TELEGRAM_BOT_TOKEN": "token",
+            "TELEGRAM_CHAT_ID": "chat",
+        }
+        self.run_main(env=env)
+        self.rpc_state["impl"] = IMPL2
+        self.send_failures = 1
+        rc, payload, _, _ = self.run_main(
+            extra=("--telegram-max-attempts", "3", "--telegram-retry-delay", "0"),
+            env=env,
+        )
+        self.assertEqual(rc, 0)
+        self.assertEqual(len(payload["alerts"]), 1)
+        self.assertEqual(payload["alerts"][0]["delivery"], "telegram")
+        self.assertEqual(len(self.sent), 1)
+        state = json.loads(self.state.read_text())
+        key = f"demo|ethereum|{PROXY}"
+        self.assertEqual(state["watches"][key]["implementation"], IMPL2)
+        self.assertEqual(state["watches"][key]["delivery"], "telegram")
+        self.assertEqual(state["pending"], [])
 
     def test_dry_run_alerts_without_mutating_state_or_sending(self):
         env = {

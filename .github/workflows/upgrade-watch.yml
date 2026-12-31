@@ -2,7 +2,7 @@ name: Upgrade watch
 
 on:
   schedule:
-    - cron: "43 */6 * * *"
+    - cron: "*/5 * * * *"
   workflow_dispatch:
     inputs:
       dry_run:
@@ -53,18 +53,35 @@ jobs:
         env:
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
-          set -euo pipefail
+          set -uo pipefail
           args=(
             --store out/programs
             --watchlist skills/target-intel/watchlist.json
             --chains skills/openaudit/chains.json
             --state out/upgrade-watch/state.json
+            --telegram-max-attempts 4
+            --telegram-retry-delay 0.5
             --json
           )
           if [[ "${DRY_RUN:-false}" == "true" ]]; then
             args+=(--dry-run)
           fi
-          python3 skills/openaudit/scripts/watch_upgrades.py "${args[@]}" | tee upgrade-watch-result.json
+          deadline=$((SECONDS + 280))
+          if [[ "${DRY_RUN:-false}" == "true" ]]; then
+            deadline=$SECONDS
+          fi
+          rc=0
+          while true; do
+            set +e
+            python3 skills/openaudit/scripts/watch_upgrades.py "${args[@]}" > upgrade-watch-result.json
+            rc=$?
+            set -e
+            if (( SECONDS >= deadline )); then
+              break
+            fi
+            sleep 45
+          done
+          exit "$rc"
 
       - name: Save upgrade-watch state
         if: always() && hashFiles('out/upgrade-watch/state.json') != ''

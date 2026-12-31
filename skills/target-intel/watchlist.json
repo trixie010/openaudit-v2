@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-30",
+  "updated_at": "2026-12-31",
   "notes": "Verified active self-hosted Web3 cash-bounty programs paid in crypto. No VDPs and no external bounty platforms. Watchlist entries with empty diff_repos need manual policy/source monitoring.",
   "programs": [
     {
@@ -492,6 +492,51 @@
           "extensions": ".sol",
           "paths": [
             "src"
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "zoka",
+      "name": "Zoka Quantic",
+      "status": "active",
+      "policy_url": "https://zoka.network/#bounty",
+      "security_policy_url": "https://github.com/zoka-network/zokanetwork/blob/main/SECURITY.md",
+      "submission_route": "Encrypted web form at https://zoka.network/#bounty while signed in with GitHub, only during the Season 2 window 2027-01-20 16:00 UTC to 2027-01-27 16:00 UTC; email reports are not reviewed",
+      "chains": [
+        "Zoka Quantic (custom non-EVM L1; testnet live, mainnet targeted Q1 2027)"
+      ],
+      "payout": "ZOKA from the public Community treasury wallet after mainnet launch and fix release; Season 2 cap 17,875 ZOKA total (Critical up to 17,875, High 15,000, Medium 3,000, Low 500); first-year cap 200,000 ZOKA",
+      "payout_evidence": "Season 1 closed 2026-12-27 with 20 winners, 28 findings, and 35,750 ZOKA in rewards per official results; payout policy published in SECURITY.md and zoka.network/#bounty; no nonpayment reports found.",
+      "scope": "Transfer circuit/proof config, ledger/consensus, node/networking, checkpoints, addresses/note encryption, wallet engine, ZSilent, ZKAPriv, web wallet, exchange JSON-RPC server, release signing; Zenith, third-party libs, device attacks, social engineering, volume attacks out",
+      "deadlines": {
+        "opens": "2027-01-20T16:00:00Z",
+        "closes": "2027-01-27T16:00:00Z"
+      },
+      "watch_note": "Seasonal program: submissions paused since 2026-12-27; Season 2 opens 2027-01-20 16:00 UTC and closes 2027-01-27 16:00 UTC. GitHub account must be at least 180 days old; mainnet ZQ... payout address required before mainnet block 20,000.",
+      "diff_repos": [
+        {
+          "id": "zoka-node",
+          "repo": "https://github.com/zoka-network/zokanetwork.git",
+          "branch": "main",
+          "extensions": ".rs,.toml,.md",
+          "paths": [
+            "src",
+            "crates",
+            "trusted-setup",
+            "fuzz",
+            "docs",
+            "SECURITY.md",
+            "Cargo.toml"
+          ]
+        },
+        {
+          "id": "zoka-docs",
+          "repo": "https://github.com/zoka-network/Docs.git",
+          "branch": "main",
+          "extensions": ".md",
+          "paths": [
+            "README.md"
           ]
         }
       ]

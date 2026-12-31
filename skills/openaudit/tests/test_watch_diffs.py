@@ -14,13 +14,19 @@ WATCH = ROOT / "skills" / "openaudit" / "scripts" / "watch_diffs.py"
 
 class Handler(BaseHTTPRequestHandler):
     requests = []
+    failures_remaining = 0
 
     def do_POST(self):
         length = int(self.headers.get("Content-Length", "0"))
         body = self.rfile.read(length).decode("utf-8")
         Handler.requests.append((self.path, body))
-        payload = b'{"ok": true, "result": {"message_id": 1}}'
-        self.send_response(200)
+        if Handler.failures_remaining > 0:
+            Handler.failures_remaining -= 1
+            payload = b'{"ok": false, "description": "temporary failure"}'
+            self.send_response(503)
+        else:
+            payload = b'{"ok": true, "result": {"message_id": 1}}'
+            self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(payload)))
         self.end_headers()
@@ -403,7 +409,7 @@ class WatchlistDiffTests(unittest.TestCase):
         self.assertEqual(payload["notified"][0]["delivery"], "stdout")
         self.assertEqual(self.state_entry()["seen_commit"], new_sha)
 
-    def test_telegram_failure_keeps_previous_commit_for_retry(self):
+    def test_telegram_failure_queues_alert_and_next_run_retries(self):
         self.assertEqual(self.run_watchlist("--json").returncode, 0)
         new_sha = self.commit_change(
             "src/Vault.sol",
@@ -418,12 +424,20 @@ class WatchlistDiffTests(unittest.TestCase):
         )
         env = {"TELEGRAM_BOT_TOKEN": "TEST_TOKEN", "TELEGRAM_CHAT_ID": "12345"}
         result = self.run_watchlist(
-            "--telegram-api-base", "http://127.0.0.1:1", "--json", env=env,
+            "--telegram-api-base", "http://127.0.0.1:1", "--json",
+            "--telegram-max-attempts", "1", "--telegram-retry-delay", "0",
+            env=env,
         )
         self.assertEqual(result.returncode, 1)
         payload = json.loads(result.stdout)
         self.assertIn("telegram send failed", payload["errors"][0]["error"])
-        self.assertEqual(self.state_entry()["seen_commit"], self.base_sha)
+        entry = self.state_entry()
+        self.assertEqual(entry["seen_commit"], new_sha)
+        self.assertEqual(entry["delivery"], "pending")
+        state = json.loads(self.state.read_text(encoding="utf-8"))
+        self.assertEqual(len(state["pending"]), 1)
+        self.assertEqual(state["pending"][0]["slug"], "acme-core")
+        self.assertNotIn("notified_fingerprint", entry)
 
         Handler.requests = []
         server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
@@ -436,8 +450,53 @@ class WatchlistDiffTests(unittest.TestCase):
             payload = json.loads(result.stdout)
             self.assertEqual(payload["notified"][0]["delivery"], "telegram")
             self.assertEqual(len(Handler.requests), 1)
-            self.assertEqual(self.state_entry()["seen_commit"], new_sha)
+            entry = self.state_entry()
+            self.assertEqual(entry["seen_commit"], new_sha)
+            self.assertEqual(entry["delivery"], "telegram")
+            self.assertEqual(entry["notified_fingerprint"], entry["fingerprint"])
+            state = json.loads(self.state.read_text(encoding="utf-8"))
+            self.assertEqual(state["pending"], [])
         finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)
+
+    def test_telegram_retries_immediately_within_same_run(self):
+        self.assertEqual(self.run_watchlist("--json").returncode, 0)
+        self.commit_change(
+            "src/Vault.sol",
+            "contract Vault {\n"
+            "    address owner;\n"
+            "    function deposit(uint256 amount) external {\n"
+            "        require(msg.sender == owner, \"auth\");\n"
+            "        amount += 1;\n"
+            "    }\n"
+            "}\n",
+            "transient telegram failure",
+        )
+        Handler.requests = []
+        Handler.failures_remaining = 1
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            env = {"TELEGRAM_BOT_TOKEN": "TEST_TOKEN", "TELEGRAM_CHAT_ID": "12345"}
+            base_url = f"http://127.0.0.1:{server.server_port}"
+            result = self.run_watchlist(
+                "--telegram-api-base", base_url, "--json",
+                "--telegram-max-attempts", "3", "--telegram-retry-delay", "0",
+                env=env,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            payload = json.loads(result.stdout)
+            self.assertEqual(len(Handler.requests), 2)
+            self.assertEqual(payload["notified"][0]["delivery"], "telegram")
+            entry = self.state_entry()
+            self.assertEqual(entry["delivery"], "telegram")
+            state = json.loads(self.state.read_text(encoding="utf-8"))
+            self.assertEqual(state["pending"], [])
+        finally:
+            Handler.failures_remaining = 0
             server.shutdown()
             server.server_close()
             thread.join(timeout=2)
