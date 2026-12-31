@@ -65,7 +65,9 @@ Fastlane behavior and guardrails:
   only that handoff for duplicate avoidance; they do not receive earlier candidates
   or reports.
 - **Queue order**: severity first, then PoC readiness; timestamps (`claimed_at`,
-  `updated_at`) are recorded for speed tracking.
+  `updated_at`) are recorded for speed tracking. With `--sort-by-novelty`, confirmed
+  findings that have an empty `corpus_context` come first; this is only a novelty
+  signal for ordering PoC work and never bypasses the review gate.
 
 ## Time-box
 

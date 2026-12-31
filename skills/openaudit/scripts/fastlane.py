@@ -47,7 +47,7 @@ LEDGER_FIELDS = [
     "id", "root_key", "severity", "summary", "file", "line", "vulnerability_type",
     "candidate_status", "poc_status", "review_verdict", "gate_verdict", "gate_reasons",
     "submission_advice", "ledger_status", "task_path", "report_path", "claimed_at",
-    "submitted_at", "updated_at", "reference", "notes",
+    "submitted_at", "updated_at", "reference", "notes", "corpus_context",
 ]
 SUBMITTABLE_LEDGER_STATUSES = ("poc-ready", "reported")
 POC_MARKERS = ("executable", "differential", "written", "passing", "verified", "poc", "tested")
@@ -93,6 +93,19 @@ def is_active(row):
     advice = (row.get("submission_advice") or "").strip().lower()
     status = (row.get("status") or "").strip().lower()
     return tracking != "ignored" and verdict != "BLOCKED" and advice != "drop" and status != "blocked"
+
+
+def novelty_priority(row):
+    """Empty corpus_context + confirmed verdict/status is a novelty signal only.
+
+    It only reorders PoC work; it never promotes a finding past the review gate.
+    """
+    corpus = (row.get("corpus_context") or "").strip()
+    confirmed = (
+        (row.get("review_verdict") or row.get("referee_verdict") or "").strip().upper() == "CONFIRMED"
+        or (row.get("candidate_status") or row.get("status") or "").strip().lower().startswith("confirmed")
+    )
+    return 0 if (not corpus and confirmed) else 1
 
 
 def root_key(row):
@@ -372,6 +385,9 @@ def main():
     parser.add_argument("--ledger", default=None)
     parser.add_argument("--out", default=None)
     parser.add_argument("--top", type=int, default=8)
+    parser.add_argument("--sort-by-novelty", action="store_true",
+                        help="put confirmed findings with empty corpus_context first "
+                             "(novelty signal only, not proof)")
     parser.add_argument("--json", action="store_true", help="emit machine-readable queue")
     args = parser.parse_args()
 
@@ -545,6 +561,7 @@ def main():
             "poc_status": (row.get("poc_status") or "").strip(),
             "review_verdict": (row.get("referee_verdict") or "").strip(),
             "submission_advice": (row.get("submission_advice") or "").strip(),
+            "corpus_context": (row.get("corpus_context") or "").strip(),
         })
         if gate:
             existing["gate_verdict"] = gate["verdict"]
@@ -580,12 +597,23 @@ def main():
         if row.get("ledger_status") not in ("submitted", "duplicate", "blocked")
         and row.get("gate_verdict") not in ("duplicate", "known-issue")
     ]
-    active_ledger.sort(key=lambda row: (
-        SEV_ORDER.get(norm_sev(row.get("severity")), 9),
-        0 if row.get("ledger_status") == "poc-ready" else 1,
-        STATUS_ORDER.get(row.get("ledger_status", ""), 9),
-        row.get("id", ""),
-    ))
+    if args.sort_by_novelty:
+        # Novelty signal only (empty corpus_context + confirmed): reorders the
+        # PoC queue, never bypasses gate_verdict or submission checks.
+        active_ledger.sort(key=lambda row: (
+            novelty_priority(row),
+            SEV_ORDER.get(norm_sev(row.get("severity")), 9),
+            0 if row.get("ledger_status") == "poc-ready" else 1,
+            STATUS_ORDER.get(row.get("ledger_status", ""), 9),
+            row.get("id", ""),
+        ))
+    else:
+        active_ledger.sort(key=lambda row: (
+            SEV_ORDER.get(norm_sev(row.get("severity")), 9),
+            0 if row.get("ledger_status") == "poc-ready" else 1,
+            STATUS_ORDER.get(row.get("ledger_status", ""), 9),
+            row.get("id", ""),
+        ))
 
     out_dir.mkdir(parents=True, exist_ok=True)
     dashboard = [

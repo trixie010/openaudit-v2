@@ -237,6 +237,38 @@ class FastlaneTests(unittest.TestCase):
         merged = read_csv(self.base / "candidates.csv")
         self.assertEqual(sorted(item["id"] for item in merged), ["C-001", "C-003"])
 
+    def test_sort_by_novelty_orders_confirmed_empty_corpus_first(self):
+        write_csv(self.base / "candidates.corpus-a.csv", [
+            row("C-001", referee_verdict="CONFIRMED", status="confirmed-differential",
+                corpus_context="KnownDonation (High)"),
+            row("C-002", referee_verdict="CONFIRMED", status="confirmed-differential",
+                corpus_context=""),
+            row("C-003", referee_verdict="CONFIRMED", status="confirmed-differential",
+                corpus_context="   "),
+        ])
+        result = self.run_fastlane("--phase", "corpus", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        queue = json.loads(result.stdout)["queue"]
+        self.assertEqual([item["id"] for item in queue], ["C-001", "C-002", "C-003"])
+
+        result = self.run_fastlane("--phase", "corpus", "--sort-by-novelty", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        queue = json.loads(result.stdout)["queue"]
+        self.assertEqual([item["id"] for item in queue], ["C-002", "C-003", "C-001"])
+        self.assertEqual(queue[0]["corpus_context"], "")
+        self.assertEqual(queue[2]["corpus_context"], "KnownDonation (High)")
+
+    def test_sort_by_novelty_requires_confirmed_verdict_or_status(self):
+        write_csv(self.base / "candidates.corpus-a.csv", [
+            row("C-001", referee_verdict="LEAD", status="lead", corpus_context=""),
+            row("C-002", referee_verdict="CONFIRMED", status="confirmed-differential",
+                corpus_context=""),
+        ])
+        result = self.run_fastlane("--phase", "corpus", "--sort-by-novelty", "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        queue = json.loads(result.stdout)["queue"]
+        self.assertEqual([item["id"] for item in queue], ["C-002", "C-001"])
+
 
 if __name__ == "__main__":
     unittest.main()

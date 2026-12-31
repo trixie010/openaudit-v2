@@ -446,6 +446,7 @@ def main(argv=None):
         log(f"[upgrade-watch] cannot load config: {exc}")
         return 2
 
+    ai.load_env()
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
     chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
     state_path = Path(args.state)
