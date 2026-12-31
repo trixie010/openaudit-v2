@@ -95,7 +95,7 @@ ever run it on a server.
 - ChainScope: installed + validated end-to-end on v2-core-pub (2138 nodes / 6162 edges / 100% confidence)
 - Category B + referee: validated on a bounded slice — referee overturned 3 of 17 self-dismissed
   candidates, recovering 2 High findings the raw scan had dropped; coverage matrix 100% enforced
-- Category C: medusa 1.5.1 + echidna 2.3.3 installed; harness rediscovery test pending
+- Category C: medusa 1.5.1 + echidna 2.3.3 + ItyFuzz nightly installed; onchain_fuzz wrapper live-tested on Ethereum mainnet (WETH at pinned block 26749355) with RPC/API-key log redaction; Medusa/Echidna harness rediscovery test pending
 - Known install gotchas documented: chainscope needs `mcp<2` pin + `uv venv` (no ensurepip)
 
 ### Updating deps (skill repos)

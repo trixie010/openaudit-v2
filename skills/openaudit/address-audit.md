@@ -220,7 +220,8 @@ skills/openaudit/scripts/onchain_fuzz.sh --slug {slug} --chain robinhood \
 ```
 
 - The wrapper starts a local `anvil --fork-url <rpc> --fork-block-number <block>` for chains
-  ItyFuzz has no built-in config for, then runs `ityfuzz evm -c local`. The RPC URL is never
+  ItyFuzz has no built-in config for, then runs `ityfuzz evm -c local`. The RPC URL and
+  Etherscan API key are redacted from console output and `run.log`, and the RPC URL is never
   written to the report.
 - Pinned historical blocks need an **archive** RPC. Robinhood's public endpoint is configured as a
   fallback for recent blocks; use an Alchemy/provider archive URL for a snapshot that is more than
