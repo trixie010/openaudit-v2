@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-31",
+  "updated_at": "2027-01-01",
   "notes": "Verified active self-hosted Web3 cash-bounty programs paid in crypto. No VDPs and no external bounty platforms. Watchlist entries with empty diff_repos need manual policy/source monitoring.",
   "programs": [
     {
@@ -537,6 +537,101 @@
           "extensions": ".md",
           "paths": [
             "README.md"
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "pacifica",
+      "name": "Pacifica",
+      "status": "active",
+      "policy_url": "https://docs.pacifica.fi/programs/bug-bounty-program",
+      "submission_route": "Email ops@pacifica.fi (flag [important]/[urgent]) or open a Discord ticket on Pacifica's server",
+      "chains": [
+        "Solana",
+        "Arbitrum One"
+      ],
+      "payout": "USDC to the submitter's Pacifica account; Critical $10,000-$25,000, High $2,500-$10,000, Medium $500-$2,500, Low $500; KYC required",
+      "payout_evidence": "Active official program with explicit USDC reward table and payout-to-Pacifica-account terms; KYC required; no credible nonpayment reports found.",
+      "scope": "Core systems, infrastructure, and smart contracts; testnet testing required for asset-related features (testnet-only bugs lower severity); DoS/DDoS, social engineering, third-party apps, theoretical findings, and non-security UI/UX out",
+      "watch_note": "No public core/smart-contract source found (pacifica-fi GitHub org has SDK/MCP only); monitor policy/docs manually.",
+      "diff_repos": []
+    },
+    {
+      "slug": "minerva",
+      "name": "Minerva",
+      "status": "active",
+      "policy_url": "https://minervachain.org/bug-bounty/",
+      "security_policy_url": "https://github.com/MinervaQuantum/minerva/blob/main/SECURITY.md",
+      "submission_route": "GitHub private vulnerability advisory at https://github.com/MinervaQuantum/minerva/security/advisories/new (one form covers whole project); no email route listed",
+      "chains": [
+        "Minerva mainnet (chain 77139)",
+        "Robinhood Chain (4663)"
+      ],
+      "payout": "USDG on Robinhood Chain or MRV; fixed Critical $5,000 / Medium $2,500 / Minor $1,000; payment within 14 days of fix going live",
+      "payout_evidence": "New program (bounty page live 2027-01-01, states no reports yet), explicit USDG/MRV payout terms and 14-day payment commitment; no credible nonpayment reports found. Open issue #171 (2026-12-26) reports GitHub PVR advisory-creation rate limit; monitor route availability.",
+      "scope": "Minerva node/minerva-geth (CoreGeth fork), PQ tx type 0x4D, precompiles 0x4D00/0x4D01, system contracts 0x0201-0x0205, bridge contracts on Minerva and Robinhood Chain, relayer/guardians/indexer/monitor, LP/referral rewards, wallet, SDK/npm packages, websites; Robinhood Chain/third parties, testnet-only, known issues out",
+      "watch_note": "New program; live mainnet chain 77139, testnet chain 77138. Testnet/local fork only; never attack mainnet. GitHub PVR issue #171 reports advisory rate limit; monitor for alternate private route. Track contracts, Minerva node custom code, bridge services, wallet critical paths, and policy docs.",
+      "diff_repos": [
+        {
+          "id": "minerva-network",
+          "repo": "https://github.com/MinervaQuantum/minerva-network.git",
+          "branch": "main",
+          "extensions": ".sol,.go,.tsx",
+          "paths": [
+            "contracts/src",
+            "clients/minerva-node/coregeth/core/minerva.go",
+            "clients/minerva-node/coregeth/core/types/tx_minerva_pq.go",
+            "clients/minerva-node/coregeth/core/types/tx_minerva_system_contracts.go",
+            "clients/minerva-node/coregeth/core/types/tx_minerva_system_contracts_gen.go",
+            "clients/minerva-node/coregeth/core/types/tx_minerva_hash_ladder_gen.go",
+            "clients/minerva-node/coregeth/core/vm/contracts_minerva.go",
+            "clients/minerva-node/precompile/mldsa65",
+            "clients/minerva-node/coregeth/consensus/lyra2",
+            "clients/minerva-node/coregeth/params/vars/lyra2.go",
+            "apps/web/app/bug-bounty/page.tsx"
+          ]
+        },
+        {
+          "id": "minerva-bridge",
+          "repo": "https://github.com/MinervaQuantum/minerva-bridge.git",
+          "branch": "main",
+          "extensions": ".sol,.ts",
+          "paths": [
+            "contracts/src",
+            "services/bridge-relayer/src",
+            "services/bridge-monitor/src",
+            "services/bridge-indexer/src",
+            "services/lp-fee-share/src",
+            "packages/minerva-pq-tx/src"
+          ]
+        },
+        {
+          "id": "minerva-wallet",
+          "repo": "https://github.com/MinervaQuantum/minerva-wallet.git",
+          "branch": "main",
+          "extensions": ".sol,.ts,.tsx,.rs",
+          "paths": [
+            "packages/contracts/src",
+            "packages/wallet-policy/src",
+            "packages/evm/src",
+            "apps/extension/background.ts",
+            "apps/extension/lib/extensionWalletRuntime.ts",
+            "apps/extension/lib/extensionWalletVault.ts",
+            "apps/extension/screens/MessageSigning.tsx",
+            "apps/extension/screens/TransactionReview.tsx",
+            "apps/desktop/src-tauri/src"
+          ]
+        },
+        {
+          "id": "minerva-policy",
+          "repo": "https://github.com/MinervaQuantum/minerva.git",
+          "branch": "main",
+          "extensions": ".md",
+          "paths": [
+            "SECURITY.md",
+            "docs/bug-bounty.md",
+            "gitbook/introduction/bug-bounty.md"
           ]
         }
       ]
