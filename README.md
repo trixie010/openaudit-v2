@@ -367,7 +367,7 @@ The skill has been taught read multiple blockchains using Python and Web3.py.
 
 Use [env.sh](./env.sh.example) to source the RPC API keys and such that the skills needs.
 
-You can use [get-block-number](./skills/get-block-number/SKILL.md]) skill to test RPCs:
+You can use [get-block-number](./skills/get-block-number/SKILL.md) skill to test RPCs:
 
 ```
 /get-block-number arbitrum

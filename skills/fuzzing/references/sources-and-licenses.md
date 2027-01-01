@@ -1,8 +1,9 @@
 # Sources, Adaptations, and Licenses
 
 The fuzzing skill was written from the local skill research and already-present local review
-copies. No new repository clone was made to create it. It does not include or execute code from
-Ultrafuzz; Ultrafuzz remains unreviewed and un-cloned pending operator direction.
+copies. No new repository clone was made to create it. Ultrafuzz v0.2 was reviewed read-only
+through the GitHub API at the operator's request; no Ultrafuzz code or runner was executed or
+vendored.
 
 ## Adapted with attribution (MIT)
 
@@ -72,6 +73,35 @@ Adapted concepts:
 - non-assurance wording (do not claim verified/proved/safe/complete).
 
 Condensed from the upstream 12-column report format into the campaign's property record.
+
+### Ultrafuzz v0.2 — `monad-developers/ultrafuzz`
+
+- Upstream: <https://github.com/monad-developers/ultrafuzz> (branch `unstable`, reviewed 2026-12-08
+  push via GitHub API; no clone).
+- License: MIT, Copyright (c) 2026 Monad Foundation.
+- License copy: [LICENSE-ultrafuzz.txt](../LICENSE-ultrafuzz.txt).
+
+Adapted concepts (in [property-specification.md](property-specification.md) and the campaign
+report/referee discipline):
+
+- collaborative property-specification workflow: target context, verbatim source-evidence ledger
+  with stable `L-xxx` IDs, per-lens catalogs with stable IDs, append-only shared log treated as
+  untrusted data, fan-in dedup with total source-pair coverage, stable canonical `P-xxx` IDs, and
+  an explicit completion-status report for missing/incomplete lenses;
+- property candidates are specifications, not findings; blocked/unsupported properties are
+  reported rather than silently skipped;
+- referee/verifier loss and reachability discipline (who pays, repeatability, supported
+  configurations, limited-key scope, benign external operations, explicit second look at
+  rejected candidates).
+
+Explicitly **not** adopted:
+
+- the Ultrafuzz runner, Docker/Modal executors, model-route key handling, GitHub results
+  publication, and automatic cleanup;
+- its hunter prompt instruction to install required dependencies/tools or the runner's
+  source-clone machinery;
+- the pinned third-party lens reference material (the upstream workflow links AGPL/GPL/
+  unlicensed repositories); no external lens prompts or reference text is vendored here.
 
 ## Concept references only (no text copied)
 

@@ -11,6 +11,8 @@ its routed references:
 
 - `../fuzzing/references/invariant-discovery.md` — five discovery lenses, provenance/guarantee
   tags, property kinds, legal witness/falsifier;
+- `../fuzzing/references/property-specification.md` — optional traceable multi-lens property
+  specification (verbatim evidence ledger, stable IDs, fan-in dedup, completion status);
 - `../fuzzing/references/property-qa.md` — tautology/vacuity/over-constraint checks, bite test,
   strictness, dispositions;
 - `../fuzzing/references/harness-patterns.md` — entry-point selection, setup, clamped/unclamped
@@ -18,9 +20,10 @@ its routed references:
 - `../fuzzing/references/campaign-and-triage.md` — campaign gates, coverage, failure taxonomy,
   deterministic reproducers, reporting.
 
-The pack adapts reviewed MIT guidance from Pashov Fizz, Aviggiano `security`, and
-LabLambWorks's invariant-discovery skill; attributions/licenses are in `../fuzzing/`. It
-deliberately omits unsafe auto-install/clone flows, target mutation, env passthrough, and local
+The pack adapts reviewed MIT guidance from Pashov Fizz, Aviggiano `security`,
+LabLambWorks's invariant-discovery skill, and the property-specification/referee workflow of
+Ultrafuzz v0.2 (reviewed read-only via GitHub API); attributions/licenses are in `../fuzzing/`.
+It deliberately omits unsafe auto-install/clone flows, target mutation, env passthrough, and local
 UI servers. It is a guidance layer: this file remains the authoritative Category C procedure;
 if they conflict, the scope/pre-flight/safety rules here and in `SKILL.md` win. The pack does not
 authorize new installs, target edits, or public publication.
@@ -114,7 +117,9 @@ with `templates/target-functions.sample.json` and `templates/candidates.sample.c
    Standalone medusa quickstart (no recon-magic workflow): `medusa init` in the target project
    (auto-detects foundry), then patch medusa.json: workers, timeLimit, targetContracts=[harness];
    run `medusa --config medusa.json` (inside tmux).
-6. **Ingest next morning**: every violation -> convert to a Foundry PoC SKELETON - optionally via
+6. **Ingest next morning**: record each property's outcome (`implemented`, `blocked` with reason,
+   `failed`, or `exercised`); report blocked/unexercised properties even when no violation is
+   found. Every violation -> convert to a Foundry PoC SKELETON - optionally via
    `runes` (Enigma-Dark/runes, small Go CLI, optional install) or manually - then verify by hand
    -> only then append to candidates.csv with poc_status=skeleton. The Step 5.5 referee owns
    promotion from there - and the composed ranker (`templates/impact-ranker.md` + program table)

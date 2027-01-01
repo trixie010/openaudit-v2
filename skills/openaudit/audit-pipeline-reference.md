@@ -515,8 +515,11 @@ do not let this pass read the referee's other inputs first.
   conservation ghosts, accumulation/rounding drift, state-machine illegal transitions, weird-token
   behaviors (WTOK), reentrancy via callback mocks, negative/DOOMSDAY properties
 - **Run**: per [fuzzing-pipeline.md](./fuzzing-pipeline.md) - throwaway clone, scope gate via
-  target-functions.json (from kb/functions.csv), chimera-test-linter PRE-FLIGHT MANDATORY,
-  short workflows only (budget), night shift; violations -> `runes` -> Foundry PoC skeleton -> Step 5.5 referee
+  target-functions.json (from kb/functions.csv), reviewed fuzzing skill pack
+  (`skills/fuzzing/` including optional collaborative property specification), chimera-test-linter
+  PRE-FLIGHT MANDATORY, short workflows only (budget), night shift; record each property's
+  outcome and report blocked/unexercised properties; violations -> `runes` -> Foundry PoC
+  skeleton -> Step 5.5 referee
 - **Notes**: its own findings have NO independent refutation stage - that is openaudit's job here.
   Never run its audit-naive / first-audit workflows (superseded by Category B).
 
@@ -530,7 +533,10 @@ do not let this pass read the referee's other inputs first.
   kb/kritt.md ledger (`templates/kb_kritt_merge.py --check`: zero UNANSWERED rows; every tier-S
   pipeline answered every S row; role-gate REFUTED rows need the 3-part bypass; any
   ROUTINE-OPERATION row refuted on 'only privileged callers' = automatic overturn) and applies
-  the composed ranker when re-grading. Two sight-lines (SKILL 5.5): the ledger-grader SEES the
+  the composed ranker when re-grading. Loss/reachability discipline (who loses, repeatability,
+  supported configs, limited-key scope, benign external ops) and the rejected-candidate second
+  look (default-config, policy enforcement, forced trigger/replay, small-repeatable) are in
+  SKILL 5.5 steps 4c/4d. Two sight-lines (SKILL 5.5): the ledger-grader SEES the
   finder's citations; the §8 execution skeptic runs BLIND to the finder on `confirmed-*` rows,
   upholding or marking `disputed` (ladder: suspected -> confirmed-executable ->
   confirmed-differential -> reproduced). Resume-safe via task-registry.json (subagent-protocol).

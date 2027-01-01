@@ -58,7 +58,7 @@ Load it when you need to:
 | Stage | Input | Output | Reference |
 |---|---|---|---|
 | 0. Scope gate | `kb/functions.csv` in-scope rows, `in-scope-files.txt`, `SCOPE.md` | `fuzzing/target-functions.json` | [harness-patterns.md](references/harness-patterns.md) |
-| 1. Property discovery | KB invariants/dependency map, public specs, chain profile, in-scope source | candidate property inventory with provenance and guarantee tags | [invariant-discovery.md](references/invariant-discovery.md) |
+| 1. Property discovery | KB invariants/dependency map, public specs, chain profile, in-scope source | candidate property inventory with provenance and guarantee tags | [invariant-discovery.md](references/invariant-discovery.md); optional [property-specification.md](references/property-specification.md) for multi-lens traceability |
 | 2. Property QA | candidate properties | retained / repaired / routed / rejected properties with reasons | [property-qa.md](references/property-qa.md) |
 | 3. Harness and setup | QA'd properties + `target-functions.json` | Setup, TargetFunctions/handlers, Properties, BeforeAfter, fuzzer entrypoints, deterministic reproducer entrypoint | [harness-patterns.md](references/harness-patterns.md) |
 | 4. Pre-flight | compiled harness + scope map | passing `forge build`; mandatory chimera-test-linter pre-flight recorded | [fuzzing-pipeline.md](../openaudit/fuzzing-pipeline.md) + [harness-patterns.md](references/harness-patterns.md) |
@@ -67,7 +67,10 @@ Load it when you need to:
 
 Do not skip from property discovery to implementation without property QA. Do not run a long
 campaign before the mandatory pre-flight gate. Do not mark a campaign complete while a failure
-is unclassified or a covered gap is unexplained.
+is unclassified or a covered gap is unexplained. Record each property's outcome (`implemented`,
+`blocked` with reason, `failed`, or `exercised`) and report blocked/unexercised properties even
+when no violation is found; never silently skip or reinterpret an unsupported or ambiguous
+property.
 
 ## Property record — minimum fields
 
@@ -101,6 +104,9 @@ A property that cannot supply a legal witness and a falsifier is not ready for t
 
 - [references/invariant-discovery.md](references/invariant-discovery.md) — five discovery
   lenses, provenance/classification rules, and candidate construction.
+- [references/property-specification.md](references/property-specification.md) — optional
+  traceable multi-lens workflow: verbatim source-evidence ledger, stable lens/canonical IDs,
+  fan-in dedup with total source coverage, and completion-status reporting.
 - [references/property-qa.md](references/property-qa.md) — vacuity/tautology/over-constraint
   checks, bite perturbations, dispositions, and strictness rules.
 - [references/harness-patterns.md](references/harness-patterns.md) — entry-point selection,
