@@ -9,6 +9,7 @@
 
 **Pipeline docs:** `skills/openaudit/SKILL.md` (canonical instructions) ·
 `skills/chains/SKILL.md` (chain routing and profiles for non-EVM + gap EVM chains) ·
+`skills/fuzzing/SKILL.md` (reviewed fuzzing guidance: invariants, property QA, harness patterns, campaign/triage) ·
 `audit-pipeline-reference.md` (pipelines 0–12 with commands) ·
 `fuzzing-pipeline.md` (Category C procedure) ·
 `diff-hunting.md` (fork/upstream diff preflight + Telegram diff watch) ·

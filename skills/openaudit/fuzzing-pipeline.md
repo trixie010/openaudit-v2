@@ -4,6 +4,33 @@ Tools: Recon Magic Framework (deps/recon-magic-framework) orchestrating Chimera 
 under BOTH Medusa and Echidna. This pipeline is the night shift. It is a PARALLEL track: it never
 waits for Category B and nothing waits for it; both feed `out/{protocol_slug}/candidates.csv`.
 
+## Reviewed fuzzing skill pack (required in bounty/full)
+
+Before executing the procedure below, read [`../fuzzing/SKILL.md`](../fuzzing/SKILL.md) and load
+its routed references:
+
+- `../fuzzing/references/invariant-discovery.md` — five discovery lenses, provenance/guarantee
+  tags, property kinds, legal witness/falsifier;
+- `../fuzzing/references/property-qa.md` — tautology/vacuity/over-constraint checks, bite test,
+  strictness, dispositions;
+- `../fuzzing/references/harness-patterns.md` — entry-point selection, setup, clamped/unclamped
+  handlers, ghosts/snapshots, boundary stress;
+- `../fuzzing/references/campaign-and-triage.md` — campaign gates, coverage, failure taxonomy,
+  deterministic reproducers, reporting.
+
+The pack adapts reviewed MIT guidance from Pashov Fizz, Aviggiano `security`, and
+LabLambWorks's invariant-discovery skill; attributions/licenses are in `../fuzzing/`. It
+deliberately omits unsafe auto-install/clone flows, target mutation, env passthrough, and local
+UI servers. It is a guidance layer: this file remains the authoritative Category C procedure;
+if they conflict, the scope/pre-flight/safety rules here and in `SKILL.md` win. The pack does not
+authorize new installs, target edits, or public publication.
+
+Use `invariant-discovery.md` to turn KB invariants into candidate properties in Step 2, pass
+them through `property-qa.md` before harness implementation, use `harness-patterns.md` for
+Step 3 and the Step 4 pre-flight, and use `campaign-and-triage.md` for Steps 5-6 and the
+run-health/candidates-added log. In `--mode audit`, only the discovery/QA references are used
+for `kb/invariants.md`; no harness is built and no fuzzer runs.
+
 ## WHEN THIS PIPELINE RUNS - pipeline modes (SKILL.md Step 5)
 
 - `--mode audit`: Category C is SKIPPED ENTIRELY. Contest-speed audits do not run harnesses.

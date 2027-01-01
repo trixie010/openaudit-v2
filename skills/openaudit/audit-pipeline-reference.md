@@ -47,10 +47,12 @@ a scheduling rule, not a blind-rule exception.
 
 ### Category C: Fuzzing Executor (Recon Magic + Chimera + Medusa + Echidna)
 
-See [fuzzing-pipeline.md](./fuzzing-pipeline.md) for the full operating procedure. Runs as a
-PARALLEL track to A and B (never gates them, never gated by them) on the night shift. Feeds the
-shared `out/{protocol_slug}/candidates.csv`; violations become Foundry PoC skeletons via
-`runes` (Enigma-Dark) and then face the Step 5.5 referee like everything else.
+See [fuzzing-pipeline.md](./fuzzing-pipeline.md) for the full operating procedure and
+[`../fuzzing/SKILL.md`](../fuzzing/SKILL.md) for the reviewed invariant/property-QA, harness,
+campaign, and triage guidance (required in bounty/full). Runs as a PARALLEL track to A and B
+(never gates them, never gated by them) on the night shift. Feeds the shared
+`out/{protocol_slug}/candidates.csv`; violations become Foundry PoC skeletons via `runes`
+(Enigma-Dark) and then face the Step 5.5 referee like everything else.
 
 ---
 
