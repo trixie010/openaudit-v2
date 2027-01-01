@@ -45,8 +45,11 @@ python3 skills/openaudit/scripts/address_intake.py --slug {slug} --chain 1 --blo
 
 It writes `SCOPE.md`, `reports/addresses-{slug}.md`, `reports/onchain-facts.json`, `src/`, `abi/`,
 and `in-scope-files.txt`. Any EVM chain works: add it to `skills/openaudit/chains.json` (RPC env,
-Sourcify/Etherscan/Blockscout, `rpc_logs`, `forge_clone`, `ityfuzz`). Robinhood Chain (4663) ships
-configured.
+Sourcify/Etherscan/Blockscout, `rpc_logs`, `forge_clone`, `ityfuzz`). Robinhood Chain (4663) and
+the gap chains Fraxtal (252), Conflux eSpace (1030), Monad (143), Arc (5042), X Layer (196),
+Elysium/Kinetiq (99901), Ink (57073), and Zora (7777777) plus their testnets ship configured. For
+non-EVM chains, use the matching profile in `skills/chains/references/` instead of this EVM
+address-only flow.
 
 ## 2. Recover source (in this order)
 
@@ -128,9 +131,11 @@ EOA vs Safe (threshold/owners) vs timelock (`delay()`, `MIN_DELAY`). Save to
 `reports/addresses-{slug}.md` and `reports/onchain-facts.json`.
 
 `address_intake.py` automates this section. Log backends degrade by chain: Etherscan v2 when
-available, otherwise `eth_getLogs` over RPC (`rpc_logs: true`, works on Robinhood), otherwise
-Blockscout v2 (paginated; no server-side topic filter). If all are blocked, roles still show up via
-getters, but grant/revoke history is empty — say so in the report.
+available, otherwise `eth_getLogs` over RPC (`rpc_logs: true`, e.g. Robinhood, Elysium, Zora),
+otherwise Blockscout v2 (paginated; no server-side topic filter). Full-range RPC logs are disabled
+by default on chains where the public endpoint times out or caps ranges (Conflux eSpace, X Layer,
+Ink, Arc), so query chunked logs or the explorer API manually and record the backend. If all are
+blocked, roles still show up via getters, but grant/revoke history is empty — say so in the report.
 
 Pin the implementation you audited. An implementation upgraded after your block is a different
 target; say which one the PoC exercises.

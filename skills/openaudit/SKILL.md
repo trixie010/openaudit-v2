@@ -110,7 +110,18 @@ configuration.
 
 ### Step 3: Set up skill
 
-Assume we are auditing Solidity unless otherwise stated.
+**Chain-profile routing (mandatory before choosing tools):** detect target language/runtime and
+chain from `SCOPE.md`, repo manifests, or `chains.json`. Read
+[`skills/chains/SKILL.md`](../chains/SKILL.md) and load the matching profile under
+`skills/chains/references/`: besides the non-EVM profiles, **always** load `evm-probes.md` for
+EVM/Solidity/Vyper targets and `evm-gap-chains.md` for Fraxtal, Conflux eSpace, Monad, Arc,
+X Layer, Elysium (Kinetiq), Ink, or Zora. Default to EVM/Solidity only after detection. Write the
+chosen profile(s), framework/runtime facts, and verified live chain facts (official URL or
+`file:line`) to `.claude/projects/{protocol_slug}/chains/plan.md`; if no profile covers the chain,
+record `profile: generic` and do not claim chain-specific coverage. A loaded profile is an
+additional required checklist/coverage table and never replaces the pipelines below.
+
+Assume we are auditing EVM/Solidity unless the routing above says otherwise.
 
 Get the list of different audit skill repos from [smart-contract-auditing-skills.md](./smart-contract-auditing-skills.md).
 
@@ -154,8 +165,11 @@ Automate it with `python3 skills/openaudit/scripts/address_intake.py --slug <slu
 --block <snapshot> --address Name=0x...`. It resolves proxies, fetches source/ABI from
 Sourcify/Etherscan/Blockscout, reconstructs roles and upgrade history, and writes `SCOPE.md`,
 `reports/addresses-<slug>.md`, `reports/onchain-facts.json`, `src/`, and `abi/`. Chain coverage is
-`skills/openaudit/chains.json` (any EVM chain; Robinhood 4663 is included). For no-source targets,
-`scripts/selector_diff.py` diffs bytecode selectors against the ABI.
+`skills/openaudit/chains.json` (any EVM chain; Robinhood 4663 and the gap chains Fraxtal 252,
+Conflux eSpace 1030, Monad 143, Arc 5042, X Layer 196, Elysium 99901, Ink 57073, Zora 7777777
+plus their testnets are included). Non-EVM targets have no generic EVM proxy/source scan; follow
+the matching `skills/chains/references/<profile>.md` inventory rules instead. For no-source
+targets, `scripts/selector_diff.py` diffs bytecode selectors against the ABI.
 
 - Get the smart contract name from the blockchain explorer
 - Save all the smart contract source code files to `out/{protocol_slug}/src` folder
@@ -357,6 +371,13 @@ an existing local checkout. Tracked programs can auto-detect source changes with
 
 The KB from Stage 0.5 is built in EVERY mode - it is cheap and every other stage depends on it.
 Only the Category C execution differs between modes.
+
+**Chain profile checklist (mandatory when routed in Step 3):** attach the chosen
+`skills/chains/references/<profile>.md` table to the relevant Category B pipeline and require every
+row to be emitted as `found`, `clear`, or `n/a` with evidence or a one-clause reason. A missing row,
+empty verdict, or bare "framework handles it" is a coverage gap for Step 5.5. For non-EVM chains,
+use chain-native PoC/test tooling in Step 6 (never fake EVM semantics); for gap EVM chains, record
+local-fork fidelity and chain-specific evidence boundaries.
 
 **CROSS-CUTTING CHECKS (mandatory, every target, every mode)**: also run Pipeline 8.5's six
 generic passes and record them in `out/{slug}/reports/cross-cutting.md` - (a) slippage/deadline
@@ -753,6 +774,9 @@ the finding agents) per finding batch whose only job is refutation:
 2. Verdict each candidate: CONFIRMED (runnable artifact proves impact) / BLOCKED (referee cites
    the line that prevents it) / LEAD (not yet disproven, fuzzable property written from it ->
    feeds Category C).
+2a. CHAIN PROFILE COVERAGE: when Step 3 loaded `skills/chains/`, reject any missing/empty profile
+   row or bare `n/a`; verify the cited runtime/constraint/check actually resolves the pattern and
+   that non-EVM or gap-chain PoCs use chain-native evidence (or declare the boundary).
 2b. IMPACT PREMISE: for every CONFIRMED candidate require one sentence naming WHO loses WHAT -
    a specific user class plus a fund/liveness consequence. "State is corrupted", "the function
    is callable", and "a guard is missing" are machinery, not harm. A mechanism-only candidate is

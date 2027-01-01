@@ -8,6 +8,7 @@
 ## OpenAudit v2 — run guide (this fork)
 
 **Pipeline docs:** `skills/openaudit/SKILL.md` (canonical instructions) ·
+`skills/chains/SKILL.md` (chain routing and profiles for non-EVM + gap EVM chains) ·
 `audit-pipeline-reference.md` (pipelines 0–12 with commands) ·
 `fuzzing-pipeline.md` (Category C procedure) ·
 `diff-hunting.md` (fork/upstream diff preflight + Telegram diff watch) ·
@@ -50,7 +51,8 @@ To run: open a session in this repo with the openaudit skill loaded and say
 3. CATEGORY A static         -> slither detectors + semgrep + wake (uvx) [+ aderyn]
 4. CATEGORY B AI pipelines   -> pashov, kadenzipfel, forefy, quillai, auditmos, trailofbits,
                                  archethect, cyfrin, disclosed-findings-corpus - ONE agent at a
-                                 time; also run cross-cutting 8.5, accounting-first 8.6 and
+                                 time; plus the chain profile table from skills/chains when routed;
+                                 also run cross-cutting 8.5, accounting-first 8.6 and
                                  state-inconsistency 8.7 for accounting-heavy targets; anti-bias rules; drop-log;
                                  coverage matrix (every function in functions.csv) AND kritt
                                  ledger (tier M cleared once, tier S answered per pipeline;
@@ -166,7 +168,11 @@ The skill has been refined to a such a level that any software developer audit d
 6. Find existing audit reports and cross reference for the same contract
 7. A summart report with deduplication and cross-reference is written at the end
 
-The skills support Solidity, Vyper, Anchor (Rust) and CosmWasm (Rust) smart contracts.
+The skills support Solidity, Vyper, Anchor (Rust) and CosmWasm (Rust) smart contracts. Chain
+profiles under `skills/chains/` add audited checklists for Solana, Sui/Aptos Move, Starknet/Cairo,
+Stellar/Soroban, Cardano, Midnight Compact, Cosmos, Substrate, Algorand, Tron, and NEAR, plus
+chain-specific facts for the EVM gap chains Fraxtal, Conflux eSpace, Monad, Arc, X Layer,
+Elysium/Kinetiq, Ink, and Zora.
 
 The skill is in [skills/openaudit/SKILL.md](./skills/openaudit/SKILL.md).
 

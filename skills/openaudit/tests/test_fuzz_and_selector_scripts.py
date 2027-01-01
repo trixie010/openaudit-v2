@@ -64,6 +64,22 @@ class OnchainFuzzDryRunTests(unittest.TestCase):
             self.assertIn("-c local -b 123456", result.stdout)
             self.assertNotIn("SECRET-KEY", result.stdout + result.stderr)
 
+    def test_gap_chain_dry_run_uses_public_rpc_and_anvil_fork(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {**os.environ, "OUT": tmp, "JSON_RPC_ZORA": ""}
+            result = subprocess.run(
+                [
+                    "bash", str(FUZZ), "--slug", "zora-demo", "--chain", "zora",
+                    "--target", TARGET_A, "--block", "123456", "--dry-run",
+                ],
+                capture_output=True, text=True, env=env,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("chain=zora id=7777777 block=123456", result.stdout)
+            self.assertIn("anvil --fork-url <rpc> --fork-block-number 123456", result.stdout)
+            self.assertIn("-c local -b 123456", result.stdout)
+            self.assertNotIn("https://rpc.zora.energy", result.stdout + result.stderr)
+
     def test_live_run_redacts_api_key_and_rpc_in_output_and_log(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)

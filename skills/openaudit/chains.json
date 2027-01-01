@@ -151,5 +151,181 @@
     "forge_clone": null,
     "ityfuzz": null,
     "public_rpc": "https://rpc.testnet.chain.robinhood.com"
+  },
+  "252": {
+    "name": "fraxtal",
+    "rpc_env": "JSON_RPC_FRAXTAL",
+    "sourcify": true,
+    "etherscan": true,
+    "blockscout": null,
+    "rpc_logs": false,
+    "forge_clone": null,
+    "ityfuzz": null,
+    "public_rpc": "https://rpc.frax.com"
+  },
+  "2523": {
+    "name": "fraxtal-testnet",
+    "rpc_env": "JSON_RPC_FRAXTAL_TESTNET",
+    "sourcify": true,
+    "etherscan": true,
+    "blockscout": null,
+    "rpc_logs": false,
+    "forge_clone": null,
+    "ityfuzz": null,
+    "public_rpc": "https://rpc.testnet.frax.com"
+  },
+  "1030": {
+    "name": "conflux-espace",
+    "rpc_env": "JSON_RPC_CONFLUX_ESPACE",
+    "sourcify": true,
+    "etherscan": false,
+    "blockscout": null,
+    "rpc_logs": false,
+    "forge_clone": null,
+    "ityfuzz": null,
+    "public_rpc": "https://evm.confluxrpc.com"
+  },
+  "71": {
+    "name": "conflux-espace-testnet",
+    "rpc_env": "JSON_RPC_CONFLUX_ESPACE_TESTNET",
+    "sourcify": false,
+    "etherscan": false,
+    "blockscout": null,
+    "rpc_logs": false,
+    "forge_clone": null,
+    "ityfuzz": null,
+    "public_rpc": "https://evmtestnet.confluxrpc.com"
+  },
+  "143": {
+    "name": "monad",
+    "rpc_env": "JSON_RPC_MONAD",
+    "sourcify": true,
+    "etherscan": true,
+    "blockscout": null,
+    "rpc_logs": false,
+    "forge_clone": null,
+    "ityfuzz": null,
+    "public_rpc": "https://rpc.monad.xyz"
+  },
+  "10143": {
+    "name": "monad-testnet",
+    "rpc_env": "JSON_RPC_MONAD_TESTNET",
+    "sourcify": true,
+    "etherscan": true,
+    "blockscout": null,
+    "rpc_logs": false,
+    "forge_clone": null,
+    "ityfuzz": null,
+    "public_rpc": "https://testnet-rpc.monad.xyz"
+  },
+  "5042": {
+    "name": "arc",
+    "rpc_env": "JSON_RPC_ARC",
+    "sourcify": true,
+    "etherscan": true,
+    "blockscout": null,
+    "rpc_logs": false,
+    "forge_clone": null,
+    "ityfuzz": null,
+    "public_rpc": "https://rpc.mainnet.arc.io"
+  },
+  "5042002": {
+    "name": "arc-testnet",
+    "rpc_env": "JSON_RPC_ARC_TESTNET",
+    "sourcify": true,
+    "etherscan": false,
+    "blockscout": null,
+    "rpc_logs": false,
+    "forge_clone": null,
+    "ityfuzz": null,
+    "public_rpc": "https://rpc.testnet.arc.io"
+  },
+  "196": {
+    "name": "xlayer",
+    "rpc_env": "JSON_RPC_XLAYER",
+    "sourcify": true,
+    "etherscan": false,
+    "blockscout": null,
+    "rpc_logs": false,
+    "forge_clone": null,
+    "ityfuzz": null,
+    "public_rpc": "https://rpc.xlayer.tech"
+  },
+  "1952": {
+    "name": "xlayer-testnet",
+    "rpc_env": "JSON_RPC_XLAYER_TESTNET",
+    "sourcify": true,
+    "etherscan": false,
+    "blockscout": null,
+    "rpc_logs": false,
+    "forge_clone": null,
+    "ityfuzz": null,
+    "public_rpc": "https://testrpc.xlayer.tech"
+  },
+  "99901": {
+    "name": "elysium",
+    "rpc_env": "JSON_RPC_ELYSIUM",
+    "sourcify": true,
+    "etherscan": false,
+    "blockscout": null,
+    "rpc_logs": true,
+    "forge_clone": null,
+    "ityfuzz": null,
+    "public_rpc": "https://rpc.elysium.kinetiq.xyz"
+  },
+  "99801": {
+    "name": "elysium-testnet",
+    "rpc_env": "JSON_RPC_ELYSIUM_TESTNET",
+    "sourcify": true,
+    "etherscan": false,
+    "blockscout": null,
+    "rpc_logs": true,
+    "forge_clone": null,
+    "ityfuzz": null,
+    "public_rpc": "https://testnet-rpc.elysium.kinetiq.xyz"
+  },
+  "57073": {
+    "name": "ink",
+    "rpc_env": "JSON_RPC_INK",
+    "sourcify": true,
+    "etherscan": false,
+    "blockscout": null,
+    "rpc_logs": false,
+    "forge_clone": null,
+    "ityfuzz": null,
+    "public_rpc": "https://rpc-gel.inkonchain.com"
+  },
+  "763373": {
+    "name": "ink-testnet",
+    "rpc_env": "JSON_RPC_INK_TESTNET",
+    "sourcify": true,
+    "etherscan": false,
+    "blockscout": null,
+    "rpc_logs": false,
+    "forge_clone": null,
+    "ityfuzz": null,
+    "public_rpc": "https://rpc-gel-sepolia.inkonchain.com"
+  },
+  "7777777": {
+    "name": "zora",
+    "rpc_env": "JSON_RPC_ZORA",
+    "sourcify": true,
+    "etherscan": false,
+    "blockscout": null,
+    "rpc_logs": true,
+    "forge_clone": null,
+    "ityfuzz": null,
+    "public_rpc": "https://rpc.zora.energy"
+  },
+  "999999999": {
+    "name": "zora-testnet",
+    "rpc_env": "JSON_RPC_ZORA_TESTNET",
+    "sourcify": true,
+    "etherscan": false,
+    "blockscout": null,
+    "rpc_logs": true,
+    "forge_clone": null,
+    "ityfuzz": null,
+    "public_rpc": "https://sepolia.rpc.zora.energy"
   }
 }

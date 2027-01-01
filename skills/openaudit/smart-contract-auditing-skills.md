@@ -2,10 +2,14 @@
 
 Dated 2026-03-01.
 
-**Local additions not in the table:** `skills/disclosed-findings-corpus/` (retrieval-grounded
-Category B; ~42k H/M/C findings), `skills/vigilo_poc/`, `skills/vigilo_report/`, and
-`skills/target-intel/`. They are not `deps/` submodules; follow their `SKILL.md` directly and
-use the paths in `audit-pipeline-reference.md`.
+**Local additions not in the table:** `skills/chains/` (chain router + reviewed profiles for
+non-EVM targets and OpenAudit's EVM gap chains, plus chain-agnostic EVM probes),
+`skills/disclosed-findings-corpus/` (retrieval-grounded Category B; ~42k H/M/C findings),
+`skills/vigilo_poc/`, `skills/vigilo_report/`, and `skills/target-intel/`. They are not `deps/`
+submodules; follow their `SKILL.md` directly and use the paths in `audit-pipeline-reference.md`.
+Chain profiles adapt permissive sources (Mysten/Sui, Solana, Cardano, Starknet, Stellar, Midnight,
+Aptos, NEAR) and operator-approved Trail of Bits scanners, zeroskills, and conflux-skills facts;
+attribution and license notes live in each profile.
 
 ## Summary table
 
