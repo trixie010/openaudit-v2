@@ -162,9 +162,12 @@ Each profile carries its own attribution section. Summary:
 - **MystenLabs/sui**, **josemvcerqueira/sui-move-engineering-skills**,
   **first-mover-tw/sui-dev-agents**, **0disoft/mustflow**,
   **midnightntwrk/midnight-expert**, **scalus3/scalus**,
-  **flux-point-studios/cardano-agent-skills**, **stellar/stellar-dev-skill**,
+  **flux-point-studios/cardano-agent-skills**,
+  **cardano-foundation/cardano-dev-skills**, **stellar/stellar-dev-skill**,
   **aptos-labs/aptos-agent-skills**, **solanabr/auditor-skill**,
   **qedgen/solana-skills**, **keep-starknet-strange/starknet-agentic**,
+  **galacticcouncil/hydration-node** (`ai_skills/hydration_cl0wdit`, with
+  `LICENSE.pashov` MIT notice),
   **unboundcompute/security-agent-skills**, **mohit-1710/token2022-integration-guard** —
   permissive licenses (Apache-2.0 / MIT / MIT-0) with attribution where content was
   adapted. See each profile for exact repo/license.
